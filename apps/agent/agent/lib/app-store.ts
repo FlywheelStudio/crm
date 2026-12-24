@@ -106,14 +106,17 @@ export type Match =
  *
  * A one-word name never qualifies on its own, however exact: the same word
  * is the title of a decade-old app and the name on a list of this year's
- * launches, and only a person can say which was meant.
+ * launches, and only a person can say which was meant. That holds for the
+ * listing's name too: "Quiet Hours" is not proof of an app called "QuietHours".
  */
 export function matchListing(name: string, listings: Listing[]): Match {
 	const wanted = titleKey(name);
 	const exact = listings.filter((listing) => titleKey(listing.name) === wanted);
 	const [only] = exact;
 
-	if (only && exact.length === 1 && words(name) > 1) return { listing: only };
+	if (only && exact.length === 1 && words(name) > 1 && words(only.name) > 1) {
+		return { listing: only };
+	}
 
 	const brand = titleKey(brandOf(name));
 	const related = listings.filter(

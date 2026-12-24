@@ -33,6 +33,12 @@ describe("matching an app to its listing", () => {
 		expect("candidates" in match && match.candidates).toHaveLength(1);
 	});
 
+	it("does not take one word for two", () => {
+		const match = matchListing("Quiet Hours", [listing("QuietHours", 1)]);
+		expect(match.listing).toBeNull();
+		expect("candidates" in match && match.candidates).toHaveLength(1);
+	});
+
 	it("leaves two of the same title to a person", () => {
 		const match = matchListing("Quiet Hours", [
 			listing("Quiet Hours", 1),
