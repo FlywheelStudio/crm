@@ -37,9 +37,13 @@ import {
 } from "@/components/crm/facts";
 import {
 	InlineField,
+	InlineRow,
 	InlineSelectField,
 	savingField,
 } from "@/components/crm/inline-field";
+import { JobButton } from "@/components/crm/job-buttons";
+import { LastJob } from "@/components/crm/last-job";
+import { OrganisationPicker } from "@/components/crm/organisation-picker";
 import { OwnerCell } from "@/components/crm/owner-cell";
 import { ContactSocials, hasContactLinks } from "@/components/crm/social-links";
 import { DealStageMenu } from "@/components/crm/stage-change";
@@ -58,6 +62,10 @@ import {
 import { useCrmCache } from "@/lib/trpc/cache";
 import { useTRPC } from "@/lib/trpc/client";
 import type { RouterOutputs } from "@/lib/trpc/types";
+import {
+	OtherOrganisations,
+	PersonalRelationships,
+} from "./contact-relationships";
 import { DealAmount, MetaLine, RecordSheetFrame } from "./record-parts";
 import { useOpenRecord, useRecordSheetView } from "./record-stack";
 
@@ -173,6 +181,13 @@ export function ContactSheet({ contactId }: { contactId: string }) {
 				contact ? (
 					<>
 						<ContactEnrichmentAction contactId={contact.id} />
+						{contact.email ? null : (
+							<JobButton
+								job="contact-details"
+								label="Find email"
+								contactId={contact.id}
+							/>
+						)}
 						{contact.email ? (
 							<Button asChild variant="outline" size="sm">
 								<a href={`mailto:${contact.email}`}>
@@ -277,7 +292,6 @@ function ContactOverview({ contact }: { contact: Contact }) {
 	const cache = useCrmCache();
 
 	const users = useQuery(trpc.users.list.queryOptions());
-	const companies = useQuery(trpc.companies.options.queryOptions({ q: "" }));
 
 	const { applied, proposed } = factsByField(contact.facts);
 
@@ -334,6 +348,7 @@ function ContactOverview({ contact }: { contact: Contact }) {
 						type="email"
 						saving={isSaving("email")}
 						onSave={(email) => save({ email })}
+						{...agentProps("email")}
 					/>
 					<InlineField
 						label="Phone"
@@ -366,20 +381,18 @@ function ContactOverview({ contact }: { contact: Contact }) {
 						onSave={(githubUrl) => save({ githubUrl })}
 						{...agentProps("githubUrl")}
 					/>
-					<InlineSelectField
-						label="Company"
-						value={contact.company?.id ?? NONE}
-						options={[
-							{ value: NONE, label: "No company" },
-							...(companies.data ?? []).map((company) => ({
-								value: company.id,
-								label: company.name,
-							})),
-						]}
-						onSave={(companyId) =>
-							save({ companyId: companyId === NONE ? null : companyId })
-						}
-					/>
+					<InlineRow label="Works at">
+						<OrganisationPicker
+							allowNone
+							inline
+							disabled={isSaving("companyId")}
+							onPick={(companyId) => save({ companyId })}
+						>
+							<span className="truncate">
+								{contact.company?.name ?? "No organisation"}
+							</span>
+						</OrganisationPicker>
+					</InlineRow>
 					<InlineSelectField
 						label="Owner"
 						value={contact.owner?.id ?? NONE}
@@ -396,6 +409,12 @@ function ContactOverview({ contact }: { contact: Contact }) {
 					/>
 				</DetailSheetProperties>
 			</DetailSheetSection>
+
+			<PersonalRelationships contact={contact} />
+
+			<OtherOrganisations contact={contact} />
+
+			<LastJob job={contact.lastJob} />
 
 			{contact.brief ? <Background brief={contact.brief} /> : null}
 
@@ -509,7 +528,7 @@ function WeKnowThem({
 	const first = name.split(" ")[0] ?? name;
 
 	return (
-		<DetailSheetSection title="We know them">
+		<DetailSheetSection title="Email and meetings">
 			<DetailSheetProperties>
 				{emails > 0 ? (
 					<DetailSheetProperty label="Emails">

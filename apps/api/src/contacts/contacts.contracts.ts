@@ -1,3 +1,4 @@
+import { PersonalRelationship } from "@crm/db";
 import { z } from "zod";
 import { listInput } from "../trpc/list-input";
 
@@ -42,6 +43,27 @@ export const contactUpdateArgs = z.object({
 });
 
 export const contactIdInput = z.object({ id: z.string() });
+
+export const relationshipInput = z.object({
+	contactId: z.string(),
+	strength: z.enum(PersonalRelationship).nullable(),
+	note: z.string().trim().max(2000).optional(),
+});
+
+export type RelationshipInput = z.infer<typeof relationshipInput>;
+
+export const affiliationInput = z.object({
+	contactId: z.string(),
+	companyId: z.string(),
+	title: z.string().trim().max(200).optional(),
+});
+
+export type AffiliationInput = z.infer<typeof affiliationInput>;
+
+export const affiliationKey = z.object({
+	contactId: z.string(),
+	companyId: z.string(),
+});
 
 export const factDecisionInput = z.object({
 	factId: z.string(),

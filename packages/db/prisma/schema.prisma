@@ -1,4 +1,3 @@
-
 datasource db {
   provider = "postgresql"
 }
@@ -23,13 +22,18 @@ model User {
   sessions      Session[]
   accounts      Account[]
 
-  ownedCompanies Company[]     @relation("CompanyOwner")
-  ownedContacts  Contact[]     @relation("ContactOwner")
-  ownedDeals     Deal[]        @relation("DealOwner")
-  activities     Activity[]    @relation("ActivityAuthor")
+  ownedCompanies Company[]           @relation("CompanyOwner")
+  ownedContacts  Contact[]           @relation("ContactOwner")
+  ownedDeals     Deal[]              @relation("DealOwner")
+  activities     Activity[]          @relation("ActivityAuthor")
   mailboxSyncs   MailboxSync[]
-  factDecisions  ContactFact[] @relation("FactDecider")
+  factDecisions  ContactFact[]       @relation("FactDecider")
   conversations  AgentConversation[] @relation("ConversationOwner")
+
+  relationships     ContactRelationship[]
+  oauthApplications OauthApplication[]
+  oauthAccessTokens OauthAccessToken[]
+  oauthConsents     OauthConsent[]
 
   @@unique([email])
   @@map("user")
@@ -83,6 +87,68 @@ model Verification {
   @@map("verification")
 }
 
+/// The three tables Better Auth's `mcp` plugin needs: who connected (a Claude
+/// client registers itself), what it was handed, and that a person agreed.
+model OauthApplication {
+  id           String   @id
+  name         String   @default("")
+  icon         String?
+  metadata     String?
+  clientId     String
+  clientSecret String?
+  redirectUrls String
+  type         String
+  disabled     Boolean? @default(false)
+  userId       String?
+  user         User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime
+  updatedAt    DateTime
+
+  oauthAccessTokens OauthAccessToken[]
+  oauthConsents     OauthConsent[]
+
+  @@unique([clientId])
+  @@index([userId])
+  @@map("oauthApplication")
+}
+
+model OauthAccessToken {
+  id                    String           @id
+  accessToken           String
+  refreshToken          String
+  accessTokenExpiresAt  DateTime
+  refreshTokenExpiresAt DateTime
+  clientId              String
+  oauthApplication      OauthApplication @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId                String?
+  user                  User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scopes                String
+  createdAt             DateTime
+  updatedAt             DateTime
+
+  @@unique([accessToken])
+  @@unique([refreshToken])
+  @@index([clientId])
+  @@index([userId])
+  @@map("oauthAccessToken")
+}
+
+model OauthConsent {
+  id               String           @id
+  clientId         String
+  oauthApplication OauthApplication @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId           String
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scopes           String
+  createdAt        DateTime
+  updatedAt        DateTime
+  consentGiven     Boolean
+
+  @@index([clientId])
+  @@index([userId])
+  @@map("oauthConsent")
+}
+
 model RateLimit {
   id          String @id
   key         String
@@ -128,10 +194,40 @@ enum RecordSource {
   CALENDAR
 }
 
+/// Everything an organisation can be to us. An app and a partner are the same
+/// row as a company — people work there, deals hang off it, mail is filed
+/// under it — and differ in what we want from them, so the kind is a column
+/// and not two more tables that each need a copy of all of that.
+enum CompanyKind {
+  COMPANY
+  APP
+  PARTNER
+}
+
+/// Where we stand with an organisation as a whole. Set by a person (or by
+/// Claude on their behalf), never computed: a count of emails is not a
+/// relationship.
+enum OrgRelationship {
+  NONE
+  TALKING
+  ACTIVE
+  DORMANT
+  ENDED
+}
+
+/// How well one of us knows one of them.
+enum PersonalRelationship {
+  AWARE
+  MET
+  WARM
+  CLOSE
+}
+
 model Company {
-  id          String  @id @default(cuid())
+  id          String      @id @default(cuid())
   name        String
-  domain      String? @unique
+  kind        CompanyKind @default(COMPANY)
+  domain      String?     @unique
   website     String?
   description String?
 
@@ -157,12 +253,15 @@ model Company {
   pricingUrl  String?
   careersUrl  String?
 
+  relationship     OrgRelationship @default(NONE)
+  relationshipNote String?
+
   ownerId          String?
   owner            User?    @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   primaryContactId String?  @unique
   primaryContact   Contact? @relation("PrimaryContact", fields: [primaryContactId], references: [id], onDelete: SetNull)
 
-  enrichmentStatus EnrichmentStatus @default(PENDING)
+  enrichmentStatus EnrichmentStatus   @default(PENDING)
   enrichedAt       DateTime?
   enrichmentError  String?
   enrichment       CompanyEnrichment?
@@ -171,19 +270,106 @@ model Company {
 
   lastActivityAt DateTime?
 
-  contacts       Contact[]       @relation("CompanyContacts")
+  app            AppProfile?
+  affiliations   ContactAffiliation[]
+  contacts       Contact[]            @relation("CompanyContacts")
   conversations  AgentConversation[]
   deals          Deal[]
   activities     Activity[]
   emailThreads   EmailThread[]
   calendarEvents CalendarEvent[]
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
 
   @@index([ownerId])
   @@index([name])
+  @@index([kind, createdAt])
   @@index([lastActivityAt])
   @@map("company")
+}
+
+/// What is true of an app and of no other kind of organisation.
+model AppProfile {
+  companyId String  @id
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  appStoreId       String?   @unique
+  appStoreUrl      String?
+  developerName    String?
+  category         String?
+  price            String?
+  version          String?
+  rating           Float?
+  ratingCount      Int?
+  releasedAt       DateTime?
+  updatedOnStoreAt DateTime?
+
+  /// Nobody outside the developer knows this number. It is always somebody's
+  /// estimate, so it never travels without whose and when.
+  monthlyRevenueUsd    Int?
+  monthlyRevenueSource String?
+  monthlyRevenueAsOf   DateTime?
+
+  /// Listings that could be this app when the name alone did not settle it.
+  /// A person picks; the agent never does.
+  candidates Json?
+
+  checkedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([monthlyRevenueUsd])
+  @@map("appProfile")
+}
+
+/// The other places a person belongs to. `Contact.companyId` stays the main
+/// one, because mail and meetings are filed by it; this holds the rest, so an
+/// indie founder with three apps is one person and not three contacts.
+model ContactAffiliation {
+  contactId String
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title     String?
+  createdAt DateTime @default(now())
+
+  @@id([contactId, companyId])
+  @@index([companyId])
+  @@map("contactAffiliation")
+}
+
+/// One of us knowing one of them. Per user on purpose: "we know her" is not
+/// useful, "Priya has worked with her" is an introduction.
+model ContactRelationship {
+  contactId String
+  contact   Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  strength  PersonalRelationship
+  note      String?
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+
+  @@id([contactId, userId])
+  @@index([userId])
+  @@map("contactRelationship")
+}
+
+/// One row per paid vendor call, written before the call is made so the daily
+/// cap holds when several sessions spend at once.
+model VendorSpend {
+  id        String   @id @default(cuid())
+  vendor    String
+  endpoint  String
+  costMicro Int
+  settled   Boolean  @default(false)
+  callId    String?
+  contactId String?
+  companyId String?
+  createdAt DateTime @default(now())
+
+  @@index([vendor, createdAt])
+  @@map("vendorSpend")
 }
 
 model CompanyEnrichment {
@@ -197,10 +383,10 @@ model CompanyEnrichment {
 }
 
 model Contact {
-  id          String   @id @default(cuid())
+  id          String  @id @default(cuid())
   firstName   String
   lastName    String?
-  email       String?  @unique
+  email       String? @unique
   phone       String?
   title       String?
   linkedinUrl String?
@@ -218,23 +404,25 @@ model Contact {
   facts         ContactFact[]
   conversations AgentConversation[]
 
-  companyId   String?
-  company     Company? @relation("CompanyContacts", fields: [companyId], references: [id], onDelete: SetNull)
-  ownerId     String?
-  owner       User?    @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  primaryOf   Company? @relation("PrimaryContact")
+  companyId String?
+  company   Company? @relation("CompanyContacts", fields: [companyId], references: [id], onDelete: SetNull)
+  ownerId   String?
+  owner     User?    @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  primaryOf Company? @relation("PrimaryContact")
 
   source RecordSource @default(MANUAL)
 
   lastActivityAt DateTime?
 
+  affiliations    ContactAffiliation[]
+  relationships   ContactRelationship[]
   deals           DealContact[]
   activities      Activity[]
   emailThreads    EmailThread[]
   calendarEvents  CalendarEvent[]
   eventAttendance CalendarAttendee[]
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
 
   @@index([companyId])
   @@index([ownerId])
@@ -291,7 +479,7 @@ model ContactBrief {
   contact   Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
 
   narrative String
-  sections Json
+  sections  Json
 
   score     Float
   sourceUrl String?
@@ -311,10 +499,10 @@ model AgentTask {
   reason String
 
   priority Int @default(0)
-  budget Int @default(4)
+  budget   Int @default(4)
   attempts Int @default(0)
 
-  dueAt DateTime
+  dueAt       DateTime
   leasedUntil DateTime?
 
   sessionId  String?
@@ -326,11 +514,12 @@ model AgentTask {
 
   @@index([dueAt, leasedUntil])
   @@index([contactId])
+  @@index([companyId])
   @@map("agentTask")
 }
 
 model AgentEvent {
-  id        String @id
+  id        String  @id
   sessionId String
   contactId String?
   type      String
@@ -358,7 +547,7 @@ model AgentConversation {
 
   sessionId         String  @unique
   continuationToken String?
-  streamIndex Int @default(0)
+  streamIndex       Int     @default(0)
 
   title        String?
   messageCount Int     @default(0)
@@ -376,10 +565,10 @@ model Deal {
   id            String              @id @default(cuid())
   conversations AgentConversation[]
   name          String
-  companyId String
-  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  ownerId   String
-  owner     User    @relation("DealOwner", fields: [ownerId], references: [id])
+  companyId     String
+  company       Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ownerId       String
+  owner         User                @relation("DealOwner", fields: [ownerId], references: [id])
 
   stage             DealStage @default(DEMO_BOOKED)
   stageChangedAt    DateTime  @default(now())
@@ -471,12 +660,12 @@ model MailboxSync {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   source String
 
-  status GoogleSyncStatus @default(IDLE)
-  cursor String?
+  status       GoogleSyncStatus @default(IDLE)
+  cursor       String?
   lastSyncedAt DateTime?
   lastError    String?
   retryAfter   DateTime?
-  autoCreate   Boolean   @default(false)
+  autoCreate   Boolean          @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -487,7 +676,7 @@ model MailboxSync {
 }
 
 model EmailThread {
-  id String @id @default(cuid())
+  id            String  @id @default(cuid())
   rootMessageId String  @unique
   subject       String?
 
@@ -516,18 +705,18 @@ model EmailMessage {
   threadId String
   thread   EmailThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
-  rfcMessageId String @unique
+  rfcMessageId   String  @unique
   syncedByUserId String?
   gmailMessageId String?
 
-  direction EmailDirection
-  fromEmail String
-  fromName  String?
+  direction  EmailDirection
+  fromEmail  String
+  fromName   String?
   recipients Json
   subject    String?
   snippet    String?
-  body   String?
-  sentAt DateTime
+  body       String?
+  sentAt     DateTime
 
   createdAt DateTime @default(now())
 
@@ -536,10 +725,10 @@ model EmailMessage {
 }
 
 model CalendarEvent {
-  id String @id @default(cuid())
+  id                String   @id @default(cuid())
   iCalUid           String
   originalStartTime DateTime
-  recurringEventId String?
+  recurringEventId  String?
 
   title          String?
   description    String?
@@ -576,8 +765,8 @@ model CalendarAttendee {
   eventId String
   event   CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
-  email String
-  name  String?
+  email          String
+  name           String?
   responseStatus String?
   isOrganizer    Boolean  @default(false)
   contactId      String?
@@ -602,6 +791,8 @@ model AppSetting {
   agentModelId String?
 
   agentModelContextWindow Int?
+
+  tregDailyCapCents Int?
 
   updatedAt DateTime @updatedAt
 

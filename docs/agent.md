@@ -242,6 +242,35 @@ help" result — checked **before** the research budget is charged.
 A missing key removes a place to look. It is never an error, and it must never
 throw.
 
+## Jobs a person can start
+
+| Kind | Runs as | What it does |
+| --- | --- | --- |
+| `app-profile` | code | Reads the App Store listing. Free |
+| `contact-details` | code | Finds a work address and checks it with the mail server |
+| `find-people` | session | Works out who runs the place, and adds them |
+
+The first two skip the model for the reason `portrait` does: nothing in them
+needs deciding. `find-people` is a judgement about which of forty profiles
+matter, so it is a conversation.
+
+- **An app is never matched on a name that could be somebody else's.** Several
+  plausible listings become `AppProfile.candidates` and a person picks. A name
+  of one word never decides on its own.
+- **An address nobody confirmed is a proposal.** Only one the mail server
+  accepts at their employer's own domain is written.
+
+### treg is paid per call, in dollars
+
+`lib/treg.ts` is the only way to it. A call reserves its ceiling in
+`VendorSpend` under a lock *before* it is made and settles to the real price
+after, so two dispatchers cannot both spend the last cent. The cap is a setting,
+$2 a day by default, and reaching it is a normal ending.
+
+treg goes first where it and an older source overlap; LinkDAPI and Context.dev
+are the fallback. Perplexity keeps open-web research. A `451` from treg means
+the person opted out, and is never retried through another source.
+
 ## Budget, and deciding what to do next
 
 - `lib/focus.ts` holds the per-session budget in `defineState`. Every vendor

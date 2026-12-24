@@ -1,5 +1,6 @@
 "use client";
 
+import type { CompanyKind } from "@crm/db/enums";
 import {
 	DataTable,
 	type DataTableColumn,
@@ -10,7 +11,8 @@ import {
 	EntityLogo,
 	type EntityLogoTone,
 } from "@crm/ui/components/entity-logo";
-import { relativeTimeFromIso } from "@crm/ui/lib/format";
+import { StatusIndicator } from "@crm/ui/components/status-indicator";
+import { formatMoneyCompact, relativeTimeFromIso } from "@crm/ui/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import {
 	ENRICHMENT_FACET_OPTIONS,
@@ -24,11 +26,16 @@ import { useOpenRecord } from "@/components/crm/record-sheet/record-stack";
 import { useTableQuery } from "@/components/data-table/use-table-query";
 import { useTRPC } from "@/lib/trpc/client";
 import type { RouterOutputs } from "@/lib/trpc/types";
-import { companiesSearchParams } from "./companies-search-params";
+import {
+	KIND,
+	ORG_RELATIONSHIP,
+	ORG_RELATIONSHIP_OPTIONS,
+} from "./organisations";
+import { organisationsSearchParams } from "./organisations-search-params";
 
 type CompanyRow = RouterOutputs["companies"]["list"]["rows"][number];
 
-const COLUMNS: DataTableColumn<CompanyRow>[] = [
+const SHARED: DataTableColumn<CompanyRow>[] = [
 	{
 		id: "name",
 		header: "Company",
@@ -83,8 +90,67 @@ const COLUMNS: DataTableColumn<CompanyRow>[] = [
 		cell: (row) => <OwnerCell owner={row.owner} />,
 	},
 	{
+		id: "category",
+		header: "Category",
+		sortable: true,
+		width: "w-[14%]",
+		hideBelow: "md",
+		cell: (row) =>
+			row.app?.category ? (
+				<span className="truncate">{row.app.category}</span>
+			) : (
+				<EmptyCellValue />
+			),
+	},
+	{
+		id: "revenue",
+		header: "Est. MRR",
+		label: "Estimated monthly revenue",
+		sortable: true,
+		align: "right",
+		width: "w-[10%]",
+		cell: (row) =>
+			row.app?.monthlyRevenueUsd == null ? (
+				<EmptyCellValue />
+			) : (
+				<span
+					className="tabular-nums"
+					title={row.app.monthlyRevenueSource ?? undefined}
+				>
+					{formatMoneyCompact(row.app.monthlyRevenueUsd * 100)}
+				</span>
+			),
+	},
+	{
+		id: "rating",
+		header: "Rating",
+		sortable: true,
+		align: "right",
+		width: "w-[8%]",
+		hideBelow: "lg",
+		cell: (row) =>
+			row.app?.rating == null ? (
+				<EmptyCellValue />
+			) : (
+				<span className="tabular-nums">{row.app.rating.toFixed(1)}</span>
+			),
+	},
+	{
+		id: "relationship",
+		header: "Relationship",
+		sortable: true,
+		width: "w-[15%]",
+		hideBelow: "sm",
+		cell: (row) =>
+			row.relationship === "NONE" ? (
+				<EmptyCellValue />
+			) : (
+				<StatusIndicator {...ORG_RELATIONSHIP[row.relationship]} />
+			),
+	},
+	{
 		id: "contacts",
-		header: "Contacts",
+		header: "People",
 		sortable: true,
 		align: "right",
 		width: "w-[9%]",
@@ -138,14 +204,79 @@ const COLUMNS: DataTableColumn<CompanyRow>[] = [
 	},
 ];
 
-export function CompaniesTable() {
+const SHOWN: Record<CompanyKind, string[]> = {
+	COMPANY: [
+		"name",
+		"domain",
+		"industry",
+		"owner",
+		"relationship",
+		"contacts",
+		"deals",
+		"createdAt",
+		"lastActivity",
+		"enrichment",
+	],
+	APP: [
+		"name",
+		"category",
+		"revenue",
+		"rating",
+		"relationship",
+		"contacts",
+		"owner",
+		"domain",
+		"createdAt",
+		"lastActivity",
+		"enrichment",
+	],
+	PARTNER: [
+		"name",
+		"domain",
+		"relationship",
+		"contacts",
+		"owner",
+		"industry",
+		"createdAt",
+		"lastActivity",
+		"enrichment",
+	],
+};
+
+const HIDDEN_AT_FIRST: Record<CompanyKind, string[]> = {
+	COMPANY: ["relationship"],
+	APP: ["domain", "lastActivity"],
+	PARTNER: ["industry"],
+};
+
+function columnsFor(kind: CompanyKind): DataTableColumn<CompanyRow>[] {
+	return SHOWN[kind].flatMap((id) => {
+		const column = SHARED.find((candidate) => candidate.id === id);
+		if (!column) return [];
+		return [
+			{
+				...column,
+				...(id === "name" ? { header: KIND[kind].one } : {}),
+				...(HIDDEN_AT_FIRST[kind].includes(id) ? { defaultHidden: true } : {}),
+			},
+		];
+	});
+}
+
+const COLUMNS: Record<CompanyKind, DataTableColumn<CompanyRow>[]> = {
+	COMPANY: columnsFor("COMPANY"),
+	APP: columnsFor("APP"),
+	PARTNER: columnsFor("PARTNER"),
+};
+
+export function OrganisationsTable({ kind }: { kind: CompanyKind }) {
 	const openRecord = useOpenRecord();
 	const trpc = useTRPC();
 	const prefetchRecord = usePrefetchRecord();
-	const { query, input } = useTableQuery(companiesSearchParams);
+	const { query, input } = useTableQuery(organisationsSearchParams[kind]);
 
 	const companies = useQuery({
-		...trpc.companies.list.queryOptions(input),
+		...trpc.companies.list.queryOptions({ ...input, kind }),
 		placeholderData: (previous) => previous,
 		refetchInterval: (query) =>
 			query.state.data?.rows.some((row) =>
@@ -170,12 +301,27 @@ export function CompaniesTable() {
 				})),
 			].filter((option) => (facetCounts?.owner?.[option.value] ?? 0) > 0),
 		},
+		kind === "APP"
+			? {
+					id: "category",
+					label: "Category",
+					options: Object.keys(facetCounts?.category ?? {})
+						.sort()
+						.map((value) => ({ value, label: value })),
+				}
+			: {
+					id: "industry",
+					label: "Industry",
+					options: Object.keys(facetCounts?.industry ?? {})
+						.sort()
+						.map((value) => ({ value, label: value })),
+				},
 		{
-			id: "industry",
-			label: "Industry",
-			options: Object.keys(facetCounts?.industry ?? {})
-				.sort()
-				.map((value) => ({ value, label: value })),
+			id: "relationship",
+			label: "Relationship",
+			options: ORG_RELATIONSHIP_OPTIONS.filter(
+				(option) => (facetCounts?.relationship?.[option.value] ?? 0) > 0,
+			),
 		},
 		{
 			id: "enrichment",
@@ -189,7 +335,7 @@ export function CompaniesTable() {
 	return (
 		<DataTable
 			query={query}
-			columns={COLUMNS}
+			columns={COLUMNS[kind]}
 			rows={companies.data?.rows ?? []}
 			total={companies.data?.total ?? 0}
 			facetCounts={facetCounts}
@@ -198,7 +344,7 @@ export function CompaniesTable() {
 			loading={companies.isFetching}
 			onRowHover={(row) => prefetchRecord({ kind: "company", id: row.id })}
 			onRowClick={(row) => openRecord({ kind: "company", id: row.id })}
-			empty="No companies match this view."
+			empty={KIND[kind].empty}
 		/>
 	);
 }

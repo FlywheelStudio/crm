@@ -312,6 +312,9 @@ both. Add `http://your-api-host/api/auth/callback/google` to the OAuth client's
 redirect URIs. Set `CRON_SECRET` and point a scheduler at
 `POST /internal/sync/google` to keep the mailbox sync running.
 
+[`deploy/cloudflare`](./deploy/cloudflare/README.md) runs all three in one container
+behind one address, with the commands and the monthly cost.
+
 `apps/api/src/generated/server.ts` is committed and `build` must never regenerate it —
 the generator needs a newer GLIBC than most build images have. Regenerate locally and
 commit it with the router change that caused it.

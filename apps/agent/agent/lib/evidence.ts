@@ -7,6 +7,8 @@ export type EvidenceKind =
 	| "crm.signature-block"
 	| "github.account-identity"
 	| "crm.meeting-attendance"
+	| "email.checked-at-employer"
+	| "email.unconfirmed"
 	| "web.cited-claim"
 	| "handle.name-form"
 	| "search.cites-profile"
@@ -50,6 +52,17 @@ export const WEIGHTS: Record<EvidenceKind, Weighting> = {
 		primary: true,
 		label: "they attended a meeting on our calendar",
 	},
+	"email.checked-at-employer": {
+		weight: 0.85,
+		primary: true,
+		label:
+			"the address accepts mail, is at their employer and is a form of their name",
+	},
+	"email.unconfirmed": {
+		weight: 0.6,
+		primary: false,
+		label: "a lookup returned this address for them",
+	},
 	"web.cited-claim": {
 		weight: 0.4,
 		primary: false,
@@ -76,6 +89,20 @@ export const WEIGHTS: Record<EvidenceKind, Weighting> = {
 		label: "another source disagrees",
 	},
 };
+
+/**
+ * What only code can have seen. The model is not offered these: an address it
+ * worked out from a pattern would otherwise be one enum value away from being
+ * written to somebody's record as checked.
+ */
+const OBSERVED_BY_CODE: readonly EvidenceKind[] = [
+	"email.checked-at-employer",
+	"email.unconfirmed",
+];
+
+export const REPORTABLE = (Object.keys(WEIGHTS) as EvidenceKind[]).filter(
+	(kind) => !OBSERVED_BY_CODE.includes(kind),
+);
 
 export type Evidence = {
 	kind: EvidenceKind;

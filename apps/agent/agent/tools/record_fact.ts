@@ -1,7 +1,7 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import type { Evidence, EvidenceKind } from "../lib/evidence";
-import { WEIGHTS } from "../lib/evidence";
+import { REPORTABLE } from "../lib/evidence";
 import { FACT_FIELDS, type FactField, recordFact } from "../lib/facts";
 import { focusOn } from "../lib/focus";
 
@@ -20,7 +20,7 @@ export default defineTool({
 			.array(
 				z.object({
 					kind: z
-						.enum(Object.keys(WEIGHTS) as [EvidenceKind, ...EvidenceKind[]])
+						.enum(REPORTABLE as [EvidenceKind, ...EvidenceKind[]])
 						.describe(
 							"What kind of thing you saw. Use `contradiction` when two sources disagree.",
 						),

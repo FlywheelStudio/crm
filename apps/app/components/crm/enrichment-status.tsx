@@ -46,7 +46,7 @@ export function EnrichmentIndicator({
 }
 
 export function isEnriching(status: EnrichmentStatus, queued = false): boolean {
-	return status === "RUNNING" || (status === "PENDING" && queued);
+	return status === "RUNNING" || queued;
 }
 
 export const ENRICHMENT_POLL_MS = 3_000;

@@ -48,6 +48,7 @@ export function useCrmCache(): CrmCache {
 
 	const listKeys = () => [
 		trpc.companies.list.queryKey(),
+		trpc.companies.options.queryKey(),
 		trpc.contacts.list.queryKey(),
 		trpc.deals.list.queryKey(),
 		trpc.search.quick.queryKey(),
@@ -124,7 +125,15 @@ export function useCrmCache(): CrmCache {
 			),
 
 		settings: (options) =>
-			run([trpc.settings.agentModel.queryKey()], [], options),
+			run(
+				[
+					trpc.settings.agentModel.queryKey(),
+					trpc.settings.lookupSpend.queryKey(),
+					trpc.mcp.status.queryKey(),
+				],
+				[],
+				options,
+			),
 
 		everything: () => queryClient.invalidateQueries(),
 	};

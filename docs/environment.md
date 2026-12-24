@@ -110,6 +110,14 @@ Live in `packages/auth/src/workspace.ts`.
   app reads it, and only server-side: the browser never learns the agent has an
   origin of its own. See [the agent bridge](./agent.md#the-bridge).
 
+- **`API_INTERNAL_URL`** is where the app's *server* reaches the API, when that is
+  not the public address. Unset, it uses `API_URL`.
+- **`WORKFLOW_WORLD`** is read when the agent is built, and says where its
+  conversations are kept. Unset, they are files under `.eve`, which is wrong on
+  any host whose disk does not survive a restart.
+
+[`deploy/cloudflare`](../deploy/cloudflare/README.md) sets all of these.
+
 ## Typed, validated env
 
 `apps/api/src/config/env.validation.ts` is a `class-validator` schema run by
@@ -134,6 +142,7 @@ with none of them. A missing key removes a place to look; it is never an error.
 | Variable | What it adds |
 | --- | --- |
 | `PERPLEXITY_API_KEY` | Open-web research with citations, and the search that finds a LinkedIn slug |
+| `TREG_TOKEN` | Who works at an organisation, LinkedIn profiles, checked work email addresses, company details. Paid per call, up to the daily limit in Settings |
 | `RAPIDAPI_KEY` | LinkedIn profiles via LinkDAPI — name, title, employer, tenure |
 | `CONTEXT_DEV_API_KEY` | Company logo, industry, location and socials from a domain |
 | `GITHUB_TOKEN` | Raises the GitHub rate limit from 60/hour when matching profiles |

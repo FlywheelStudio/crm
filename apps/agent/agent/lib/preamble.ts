@@ -1,4 +1,5 @@
 import { db } from "@crm/db";
+import { worksAt } from "./accounts";
 import { capabilitiesMarkdown } from "./capabilities";
 
 export type Opened = {
@@ -57,6 +58,13 @@ export async function contactPreamble(
 			title: true,
 			company: { select: { id: true, name: true, domain: true } },
 			brief: { select: { refreshedAt: true } },
+			affiliations: {
+				select: { title: true, company: { select: { id: true, name: true } } },
+			},
+			relationships: {
+				orderBy: { strength: "desc" },
+				select: { strength: true, user: { select: { name: true } } },
+			},
 			deals: {
 				orderBy: { deal: { lastActivityAt: "desc" } },
 				take: 5,
@@ -109,6 +117,19 @@ export async function contactPreamble(
 					contact.company.domain ? ` (${contact.company.domain})` : ""
 				}, company id \`${contact.company.id}\` — pass that straight to \`read_company_history\`, \`enrich_company\` or \`research_company\` when the question reaches past this one person.`
 			: "They are not attached to a company. `search_crm` will find one by name or domain if the conversation needs it.",
+		contact.affiliations.length > 0
+			? `They also belong to: ${contact.affiliations
+					.map(
+						({ title, company }) =>
+							`${company.name}${title ? ` (${title})` : ""} \`${company.id}\``,
+					)
+					.join("; ")}.`
+			: "",
+		contact.relationships.length > 0
+			? `Who knows them personally: ${contact.relationships
+					.map(({ strength, user }) => `${user.name} (${strength})`)
+					.join(", ")}. Each of us sets that for ourselves; you cannot.`
+			: "None of us has said they know them personally.",
 		deals ? `They are on: ${deals}.` : "They are not on any deal.",
 		"",
 		known,
@@ -140,17 +161,20 @@ export async function companyPreamble(
 			domain: true,
 			industry: true,
 			description: true,
-			contacts: {
-				orderBy: [{ lastActivityAt: "desc" }, { createdAt: "asc" }],
-				take: 12,
-				select: { id: true, firstName: true, lastName: true, title: true },
+			kind: true,
+			relationship: true,
+			app: {
+				select: {
+					appStoreId: true,
+					developerName: true,
+					category: true,
+				},
 			},
 			deals: {
 				orderBy: [{ lastActivityAt: "desc" }, { createdAt: "desc" }],
 				take: 8,
 				select: { id: true, name: true, stage: true },
 			},
-			_count: { select: { contacts: true } },
 		},
 	});
 
@@ -158,7 +182,17 @@ export async function companyPreamble(
 		return { markdown: capabilitiesMarkdown(), focus: { companyId } };
 	}
 
-	const people = company.contacts
+	const [known, total] = await Promise.all([
+		db.contact.findMany({
+			where: worksAt(companyId),
+			orderBy: [{ lastActivityAt: "desc" }, { createdAt: "asc" }],
+			take: 12,
+			select: { id: true, firstName: true, lastName: true, title: true },
+		}),
+		db.contact.count({ where: worksAt(companyId) }),
+	]);
+
+	const people = known
 		.map((person) => {
 			const name = [person.firstName, person.lastName]
 				.filter(Boolean)
@@ -168,8 +202,8 @@ export async function companyPreamble(
 		.join("\n");
 
 	const more =
-		company._count.contacts > company.contacts.length
-			? `\n- …and ${company._count.contacts - company.contacts.length} more; \`read_company_history\` lists them all.`
+		total > known.length
+			? `\n- …and ${total - known.length} more; \`read_company_history\` lists them all.`
 			: "";
 
 	const deals = company.deals
@@ -182,6 +216,11 @@ export async function companyPreamble(
 		`You are working on **${company.name}**${
 			company.domain ? ` (${company.domain})` : ""
 		}${company.industry ? `, ${company.industry}` : ""} — company id \`${companyId}\`.`,
+		kindLine(company),
+		company.relationship === "NONE"
+			? "We have no relationship with it yet."
+			: `Where we stand with it: **${company.relationship}**.`,
+		opened.dispatched && opened.reason ? `Why now: ${opened.reason}` : "",
 		"",
 		opening(
 			opened,
@@ -189,7 +228,7 @@ export async function companyPreamble(
 		),
 		"",
 		people
-			? `### Who we know there (${company._count.contacts})\n\n${people}${more}\n\nThose are contact ids. Use them directly — with \`read_crm_history\`, \`identify_contact\` or \`record_fact\`. Never ask a rep which contact they mean without naming these first.`
+			? `### Who we know there (${total})\n\n${people}${more}\n\nThose are contact ids. Use them directly — with \`read_crm_history\`, \`identify_contact\` or \`record_fact\`. Never ask a rep which contact they mean without naming these first.`
 			: "We have no contacts on file here yet.",
 		"",
 		deals ? `Deals: ${deals}.` : "There are no deals here.",
@@ -205,6 +244,37 @@ export async function companyPreamble(
 		.join("\n");
 
 	return { markdown, focus: { companyId } };
+}
+
+function kindLine(company: {
+	kind: string;
+	app: {
+		appStoreId: string | null;
+		developerName: string | null;
+		category: string | null;
+	} | null;
+}): string {
+	if (company.kind === "PARTNER") {
+		return "It is a **partner**: somebody we work with or get referrals from, not somebody we sell to.";
+	}
+	if (company.kind !== "APP") return "";
+
+	const { app } = company;
+	const about = [
+		app?.category,
+		app?.developerName ? `published by ${app.developerName}` : null,
+	]
+		.filter(Boolean)
+		.join(", ");
+
+	return [
+		`It is a **mobile app**${about ? ` (${about})` : ""}. The people worth knowing are whoever makes it.`,
+		app?.appStoreId
+			? ""
+			: "Its App Store listing is not settled yet: `read_app_listing` tries again, and only a person can choose between several.",
+	]
+		.filter(Boolean)
+		.join(" ");
 }
 
 export async function dealPreamble(

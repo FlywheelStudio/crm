@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/.next
+**/.eve
+**/.output
+**/.turbo
+**/.wrangler
+**/dist
+.env
+.env.*
+!.env.example

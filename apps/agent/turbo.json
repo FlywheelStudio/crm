@@ -4,6 +4,7 @@
 	"tasks": {
 		"build": {
 			"dependsOn": ["^build"],
+			"env": ["WORKFLOW_WORLD"],
 			"outputs": [".eve/**", ".output/**", ".vercel/output/**"]
 		},
 		"check-types": {
@@ -20,7 +21,8 @@
 				"DATABASE_URL",
 				"GITHUB_TOKEN",
 				"PERPLEXITY_API_KEY",
-				"RAPIDAPI_KEY"
+				"RAPIDAPI_KEY",
+				"TREG_TOKEN"
 			]
 		},
 		"test": {

@@ -9,6 +9,7 @@ const FIELDS = {
 	linkedinUrl: { column: "linkedinUrl" },
 	twitterUrl: { column: "twitterUrl" },
 	githubUrl: { column: "githubUrl" },
+	email: { column: "email" },
 	employer: { column: null },
 	seniority: { column: null },
 	function: { column: null },
@@ -132,6 +133,24 @@ export async function recordFact(
 			applied: false,
 			reason: `A person already filled in ${field}. That outranks anything found on the web.`,
 		};
+	}
+
+	if (field === "email") {
+		const holder = await db.contact.findFirst({
+			where: {
+				email: { equals: trimmed, mode: "insensitive" },
+				id: { not: contactId },
+			},
+			select: { id: true, firstName: true, lastName: true },
+		});
+		if (holder) {
+			return {
+				...base,
+				stored: false,
+				applied: false,
+				reason: `That address already belongs to ${[holder.firstName, holder.lastName].filter(Boolean).join(" ")} (\`${holder.id}\`). They may be the same person twice.`,
+			};
+		}
 	}
 
 	const applies = scored.band === FactBand.VERIFIED;

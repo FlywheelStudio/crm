@@ -7,6 +7,7 @@ import {
 } from "../agent/lib/capabilities";
 
 const KEYS = [
+	"TREG_TOKEN",
 	"RAPIDAPI_KEY",
 	"PERPLEXITY_API_KEY",
 	"CONTEXT_DEV_API_KEY",

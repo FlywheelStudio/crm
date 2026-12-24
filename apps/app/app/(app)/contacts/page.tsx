@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { SearchParams } from "nuqs/server";
+import { FillBlanks } from "@/components/crm/fill-blanks";
 import { ListSearch } from "@/components/data-table/list-search";
 import {
 	PageShell,
@@ -49,6 +50,7 @@ export default async function ContactsPage({
 				</PageShellHeading>
 				<PageShellActions>
 					<ListSearch placeholder="Search by name, email or company…" />
+					<FillBlanks jobs={["contact-details"]} />
 					<CreateContactSheet />
 				</PageShellActions>
 			</PageShellHeader>

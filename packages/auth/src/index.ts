@@ -1,4 +1,5 @@
 export { type Auth, auth, type Session, type SessionUser } from "./auth";
+export { apiUrl, appUrl, mcpUrl } from "./env";
 export {
 	CALENDAR_SCOPE,
 	GMAIL_SCOPE,

@@ -3,8 +3,10 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { mirrorBrandImages } from "../lib/brand-images";
 import { brandToUpdate, filledFields } from "../lib/brand-mapping";
+import { companyFacts } from "../lib/company-facts";
 import { brandByDomain, contextDevEnabled } from "../lib/context-dev";
 import { spend } from "../lib/focus";
+import { tregEnabled } from "../lib/treg";
 
 export default defineTool({
 	description:
@@ -19,10 +21,10 @@ export default defineTool({
 			),
 	}),
 	async execute({ companyId, fresh }) {
-		if (!contextDevEnabled()) {
+		if (!contextDevEnabled() && !tregEnabled()) {
 			return {
 				enriched: false as const,
-				reason: "Context.dev is not configured.",
+				reason: "No source of company data is configured.",
 			};
 		}
 
@@ -77,6 +79,32 @@ export default defineTool({
 			},
 		});
 
+		const facts = tregEnabled() ? await companyFacts(companyId, company) : null;
+		const told = facts?.ok ? facts.update : {};
+		if (Object.keys(told).length > 0) {
+			await db.company.update({ where: { id: companyId }, data: told });
+		}
+
+		if (!contextDevEnabled()) {
+			if (facts && !facts.ok) {
+				await settle(companyId, EnrichmentStatus.SKIPPED, facts.reason);
+				return { enriched: false as const, reason: facts.reason };
+			}
+			await db.company.update({
+				where: { id: companyId },
+				data: {
+					enrichmentStatus: EnrichmentStatus.COMPLETE,
+					enrichedAt: new Date(),
+					enrichmentError: null,
+				},
+			});
+			return {
+				enriched: true as const,
+				filled: Object.keys(told),
+				mirrored: [],
+			};
+		}
+
 		const result = await brandByDomain(company.domain, fresh ? 0 : undefined);
 
 		if (result.outcome === "skipped") {
@@ -95,9 +123,10 @@ export default defineTool({
 
 		const update = brandToUpdate(result.brand, {
 			...company,
+			...(told as Partial<typeof company>),
 			nameIsPlaceholder: company.name === company.domain,
 		});
-		const filled = filledFields(update);
+		const filled = [...Object.keys(told), ...filledFields(update)];
 
 		const { mirrored } = await mirrorBrandImages(companyId, update);
 
