@@ -4,6 +4,7 @@
 	"tasks": {
 		"build": {
 			"dependsOn": ["^build"],
+			"env": ["WORKFLOW_WORLD"],
 			"outputs": [".eve/**", ".output/**", ".vercel/output/**"]
 		},
 		"check-types": {

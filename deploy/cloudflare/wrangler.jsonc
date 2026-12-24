@@ -1,0 +1,25 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "crm",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-01",
+	"observability": { "enabled": true },
+	// PUBLIC_URL and every value in README.md are secrets, so that nothing about
+	// one install is written into a public repository.
+	"triggers": { "crons": ["*/5 * * * *"] },
+	"containers": [
+		{
+			"class_name": "Crm",
+			"image": "./Dockerfile",
+			"image_build_context": "../..",
+			// Exactly one. Migrations, the agent's schedule and the in-memory cache
+			// all assume it.
+			"max_instances": 1,
+			"instance_type": "standard-1"
+		}
+	],
+	"durable_objects": {
+		"bindings": [{ "name": "CRM", "class_name": "Crm" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Crm"] }]
+}
