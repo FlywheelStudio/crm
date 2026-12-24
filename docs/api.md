@@ -110,6 +110,40 @@ Everything the app reads or writes goes through `nestjs-trpc` routers under
   run the generator. Regenerate locally and commit the result with the router
   change that caused it.
 
+## Apps, partners and companies are one table
+
+`Company.kind` is `COMPANY`, `APP` or `PARTNER`. They share contacts, deals, a
+timeline and a domain, so a second table would be the same table with a
+different name and every join written twice. What only an app has (its store
+listing, category, estimated revenue) is in `AppProfile`.
+
+- **Two relationships, kept apart.** `Company.relationship` is where *we* stand
+  with the organisation. `ContactRelationship` is how well *one of us* knows one
+  of them, one row per user and contact. Both are only ever set by a person, or
+  by Claude speaking for one through MCP: how well you know somebody is not
+  something the agent can observe.
+- **`Contact.companyId` is where somebody mainly works.** Anything else they
+  belong to is a `ContactAffiliation`, with its own title.
+- **Revenue is an estimate, and carries its source and date.** No API reports it.
+- **`jobs` queues research and does none.** It writes `AgentTask` rows like
+  every other trigger here.
+
+## MCP is a second door onto the same services
+
+`POST /mcp` (`apps/api/src/mcp`) lets Claude use the CRM as the person who
+connected it. The tools call the same services the routers do, so there is one
+set of rules. A new tool is a call to a service, never its own Prisma query.
+
+- **Sign-in is Better Auth's `mcp()` plugin**: OAuth with PKCE, and dynamic
+  client registration, because that is how Claude introduces itself.
+- **Consent is always asked for.** The plugin only asks when the *client*
+  requests it, and anybody can register a client, so `auth.ts` forces
+  `prompt=consent`. Without it one link would hand a signed-in rep's CRM to a
+  stranger. `test/mcp.e2e.spec.ts` pins it.
+- **`ALLOWED_SIGN_IN` is checked again on every call.** A token outlives the
+  decision to let somebody in.
+- **There is no delete tool.**
+
 ## Freshness: invalidate the query, don't disable the cache
 
 There is no HTTP response cache in front of tRPC. Freshness is TanStack Query's

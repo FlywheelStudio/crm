@@ -134,6 +134,7 @@ with none of them. A missing key removes a place to look; it is never an error.
 | Variable | What it adds |
 | --- | --- |
 | `PERPLEXITY_API_KEY` | Open-web research with citations, and the search that finds a LinkedIn slug |
+| `TREG_TOKEN` | Who works at an organisation, LinkedIn profiles, checked work email addresses, company details. Paid per call, up to the daily limit in Settings |
 | `RAPIDAPI_KEY` | LinkedIn profiles via LinkDAPI — name, title, employer, tenure |
 | `CONTEXT_DEV_API_KEY` | Company logo, industry, location and socials from a domain |
 | `GITHUB_TOKEN` | Raises the GitHub rate limit from 60/hour when matching profiles |

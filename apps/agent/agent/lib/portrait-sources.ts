@@ -1,6 +1,7 @@
 import { extract } from "./context-dev";
-import { getProfile, slugFromProfileUrl } from "./linkdapi";
+import { slugFromProfileUrl } from "./linkdapi";
 import { namesMatch } from "./names";
+import { readProfile } from "./profiles";
 
 export type PortraitSource = "linkedin" | "github" | "employer-site";
 
@@ -33,7 +34,7 @@ export async function findPortrait(
 			const charge = spend();
 			if (!charge.ok) return { found: false, tried, reason: charge.reason };
 
-			const result = await getProfile(slug);
+			const result = await readProfile(slug);
 			if (result.ok && result.data.photoUrl) {
 				return {
 					found: true,

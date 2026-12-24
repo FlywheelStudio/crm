@@ -20,7 +20,8 @@
 				"DATABASE_URL",
 				"GITHUB_TOKEN",
 				"PERPLEXITY_API_KEY",
-				"RAPIDAPI_KEY"
+				"RAPIDAPI_KEY",
+				"TREG_TOKEN"
 			]
 		},
 		"test": {

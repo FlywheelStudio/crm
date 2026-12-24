@@ -1,10 +1,11 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
-import { enabled, unavailable } from "../lib/capabilities";
+import { unavailable } from "../lib/capabilities";
 import { spend } from "../lib/focus";
-import { getExperience, getProfile } from "../lib/linkdapi";
+import { getExperience } from "../lib/linkdapi";
 import { looksLikeSameCompany, nameMatchesLocalPart } from "../lib/names";
 import { storePortrait } from "../lib/portrait";
+import { profilesEnabled, readProfile } from "../lib/profiles";
 
 export default defineTool({
 	description:
@@ -33,14 +34,14 @@ export default defineTool({
 		includeHistory,
 		contactId,
 	}) {
-		if (!enabled("RAPIDAPI_KEY")) {
-			return { found: false as const, ...unavailable("RAPIDAPI_KEY") };
+		if (!profilesEnabled()) {
+			return { found: false as const, ...unavailable("TREG_TOKEN") };
 		}
 
 		const charge = spend(includeHistory ? 2 : 1);
 		if (!charge.ok) return { found: false as const, reason: charge.reason };
 
-		const result = await getProfile(slug);
+		const result = await readProfile(slug, { contactId });
 		if (!result.ok) {
 			return result.missing
 				? { found: false as const, reason: "No such profile." }

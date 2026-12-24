@@ -26,8 +26,12 @@ const googleCredentials = ():
 	return { clientId, clientSecret };
 };
 
-const apiUrl =
-	optional("API_URL") ?? optional("BETTER_AUTH_URL") ?? DEFAULT_API_URL;
+const configuredApiUrl = optional("API_URL") ?? optional("BETTER_AUTH_URL");
+
+const apiUrl = configuredApiUrl ?? DEFAULT_API_URL;
+
+/** Where Claude connects. Also the OAuth resource it is handed a token for. */
+const mcpUrl = `${apiUrl.replace(/\/+$/, "")}/mcp`;
 
 const appUrls = (optional("APP_URL") ?? DEFAULT_APP_URL)
 	.split(",")
@@ -36,12 +40,21 @@ const appUrls = (optional("APP_URL") ?? DEFAULT_APP_URL)
 
 const appUrl = appUrls[0] ?? DEFAULT_APP_URL;
 
+const isProduction = process.env.NODE_ENV === "production";
+
 export const env = {
 	appUrl: apiUrl,
+	/**
+	 * What Better Auth calls itself. The MCP connection publishes it as the OAuth
+	 * issuer, so it has to be a value and not whatever host a request arrived on.
+	 * A deployment that never set one keeps the old behaviour of inferring it,
+	 * rather than starting to claim it is localhost.
+	 */
+	baseUrl: configuredApiUrl ?? (isProduction ? undefined : DEFAULT_API_URL),
 	google: googleCredentials(),
 	cookieDomain: optional("AUTH_COOKIE_DOMAIN"),
 	trustedOrigins: [...new Set([...appUrls, apiUrl])],
-	isProduction: process.env.NODE_ENV === "production",
+	isProduction,
 } as const;
 
-export { apiUrl, appUrl };
+export { apiUrl, appUrl, mcpUrl };

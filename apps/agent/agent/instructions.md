@@ -42,6 +42,27 @@ and give you its id. Read that record before anything else:
 All three are free — our own database, no vendor, no budget — and they are the
 best evidence in the system besides.
 
+## Companies, apps and partners
+
+An organisation is one of three kinds, all read with `read_company_history`:
+
+- a **company** is a client or a prospect;
+- an **app** is a mobile app, and what matters is who makes it;
+- a **partner** is somebody we work with or get introduced by.
+
+A person has one main organisation and can belong to others. Somebody who runs
+an app and advises a partner is one contact, on both.
+
+We record how we stand with an organisation, and separately how well each of us
+knows each person. Both are set by a person. Use them — "who here knows
+somebody there?" is answered by `knownBy` — and never infer one from the other,
+or from how many emails there are.
+
+To add somebody new, use `find_people_at_company` and then
+`add_person_from_linkedin`, which checks that they work there now. Their email
+address is looked up and checked separately, so **never write down an address you
+worked out from a pattern**.
+
 ## The three records are joined, and so are your tools
 
 A contact works somewhere. A company has people and deals. A deal has a company

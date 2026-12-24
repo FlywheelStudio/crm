@@ -28,10 +28,12 @@ import {
 	resolveOrderBy,
 } from "../trpc/list-input";
 import type {
+	AffiliationInput,
 	ContactCreateInput,
 	ContactListInput,
 	ContactUpdateInput,
 	FactDecisionInput,
+	RelationshipInput,
 } from "./contacts.contracts";
 
 const OWNER_SELECT = {
@@ -58,6 +60,7 @@ const FACT_COLUMNS: Record<string, string | undefined> = {
 	linkedinUrl: "linkedinUrl",
 	twitterUrl: "twitterUrl",
 	githubUrl: "githubUrl",
+	email: "email",
 };
 
 export type ContactRow = {
@@ -192,9 +195,30 @@ export class ContactsService {
 					},
 				},
 				company: {
-					select: { ...COMPANY_SELECT, industry: true, primaryContactId: true },
+					select: {
+						...COMPANY_SELECT,
+						kind: true,
+						industry: true,
+						primaryContactId: true,
+					},
 				},
 				owner: { select: OWNER_SELECT },
+				affiliations: {
+					orderBy: { createdAt: "asc" },
+					select: {
+						title: true,
+						company: { select: { ...COMPANY_SELECT, kind: true } },
+					},
+				},
+				relationships: {
+					orderBy: { strength: "desc" },
+					select: {
+						strength: true,
+						note: true,
+						updatedAt: true,
+						user: { select: OWNER_SELECT },
+					},
+				},
 				deals: {
 					select: {
 						role: true,
@@ -223,11 +247,17 @@ export class ContactsService {
 			contact.company?.id ?? null,
 		);
 
-		const { deals, createdAt, brief, facts, company, ...rest } = contact;
+		const { deals, createdAt, brief, facts, company, relationships, ...rest } =
+			contact;
 
 		return {
 			...rest,
 			company,
+			knownBy: relationships.map((known) => ({
+				...known,
+				updatedAt: known.updatedAt.toISOString(),
+			})),
+			lastJob: await this.queue.lastFinished({ contactId: id }),
 			queued: await this.queue.isQueued({ contactId: id }),
 			createdAt: createdAt.toISOString(),
 			brief: brief
@@ -330,14 +360,100 @@ export class ContactsService {
 		}
 
 		try {
-			return await this.db.contact.update({
+			const updated = await this.db.contact.update({
 				where: { id },
 				data,
 				select: { id: true, firstName: true, lastName: true },
 			});
+
+			// Their main organisation is not also one of their others.
+			if (input.companyId) {
+				await this.db.contactAffiliation.deleteMany({
+					where: { contactId: id, companyId: input.companyId },
+				});
+			}
+
+			return updated;
 		} catch (error) {
 			throw this.translate(error, id);
 		}
+	}
+
+	/** How well the person asking knows this contact. Never set for a colleague. */
+	async setRelationship(input: RelationshipInput, userId: string) {
+		const { contactId, strength, note } = input;
+		const key = { contactId_userId: { contactId, userId } };
+
+		if (strength === null) {
+			await this.db.contactRelationship.deleteMany({
+				where: { contactId, userId },
+			});
+			return { contactId };
+		}
+
+		const noted = note === undefined ? {} : { note: blankToNull(note) };
+
+		try {
+			await this.db.contactRelationship.upsert({
+				where: key,
+				create: { contactId, userId, strength, ...noted },
+				update: { strength, ...noted },
+			});
+		} catch (error) {
+			throw this.translateMissing(error, "No such contact.");
+		}
+
+		return { contactId };
+	}
+
+	async addAffiliation({ contactId, companyId, title }: AffiliationInput) {
+		const contact = await this.db.contact.findUnique({
+			where: { id: contactId },
+			select: { companyId: true },
+		});
+		if (!contact) {
+			throw new NotFoundException(`No contact with id ${contactId}.`);
+		}
+
+		if (contact.companyId === companyId) {
+			throw new ConflictException("They are already there.");
+		}
+
+		// Somebody with nowhere to belong gets a main organisation rather than a
+		// secondary one, because that is the column email and meetings file by.
+		if (contact.companyId === null) {
+			await this.update(contactId, {
+				companyId,
+				...(title ? { title } : {}),
+			});
+			return { contactId, companyId };
+		}
+
+		try {
+			await this.db.contactAffiliation.upsert({
+				where: { contactId_companyId: { contactId, companyId } },
+				create: { contactId, companyId, title: blankToNull(title ?? "") },
+				update: title === undefined ? {} : { title: blankToNull(title) },
+			});
+		} catch (error) {
+			throw this.translateMissing(error, `No company with id ${companyId}.`);
+		}
+
+		return { contactId, companyId };
+	}
+
+	async removeAffiliation(contactId: string, companyId: string) {
+		await this.db.contactAffiliation.deleteMany({
+			where: { contactId, companyId },
+		});
+		return { contactId, companyId };
+	}
+
+	private translateMissing(error: unknown, message: string): unknown {
+		return error instanceof PrismaNamespace.PrismaClientKnownRequestError &&
+			(error.code === "P2003" || error.code === "P2025")
+			? new NotFoundException(message)
+			: error;
 	}
 
 	private async relationship(contactId: string, companyId: string | null) {
@@ -455,7 +571,7 @@ export class ContactsService {
 		const accepted = input.decision === "accept";
 		const column = FACT_COLUMNS[fact.field];
 
-		await this.db.$transaction(async (tx) => {
+		const settle = this.db.$transaction(async (tx) => {
 			if (accepted) {
 				await tx.contactFact.updateMany({
 					where: {
@@ -497,6 +613,12 @@ export class ContactsService {
 			}
 		});
 
+		try {
+			await settle;
+		} catch (error) {
+			throw this.translate(error, fact.contactId);
+		}
+
 		this.logger.log({
 			message: "Fact decided",
 			factId: fact.id,
@@ -529,7 +651,20 @@ export class ContactsService {
 		};
 
 		if (input.company !== FACET_ALL) {
-			where.companyId = input.company === NO_COMPANY ? null : input.company;
+			if (input.company === NO_COMPANY) {
+				where.companyId = null;
+			} else {
+				// Everybody who belongs there, not only those filed under it first.
+				// In an AND because the search term already owns this where's OR.
+				where.AND = [
+					{
+						OR: [
+							{ companyId: input.company },
+							{ affiliations: { some: { companyId: input.company } } },
+						],
+					},
+				];
+			}
 		}
 
 		if (input.source !== FACET_ALL) {

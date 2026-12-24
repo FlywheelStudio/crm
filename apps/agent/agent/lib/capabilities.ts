@@ -12,6 +12,13 @@ export function capabilities(): readonly Capability[] {
 
 	return [
 		{
+			env: "TREG_TOKEN",
+			label: "People and company lookups",
+			gives:
+				"who works at an organisation, their LinkedIn profile, a checked work email address, and a company's industry, location and links. Paid per call, under a daily cap a person sets",
+			enabled: set("TREG_TOKEN"),
+		},
+		{
 			env: "RAPIDAPI_KEY",
 			label: "LinkedIn",
 			gives:

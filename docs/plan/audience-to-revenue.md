@@ -24,7 +24,16 @@ Read with [`agent.md`](../agent.md), [`api.md`](../api.md),
 [`design.md`](../design.md) and [`environment.md`](../environment.md). Every
 rule in those holds here; where this plan leans on one, it says which.
 
-> Nothing in this plan has been built or called. treg's catalogue, prices and
+> **What has been built since.** Phase 2, except the wiring into signals: treg
+> is a capability with a cost ledger and a daily cap. Partners shipped, but as
+> `Company.kind` (`COMPANY`, `APP`, `PARTNER`) with their own pages, not as the
+> flag §2.2 describes. The source order lives in the agent's own clients
+> (`profiles.ts`, `company-facts.ts`), not in `lib/lookup.ts`. Channels,
+> signals, the posting loop and everything about 10x.ing are **not** built.
+> The text below is the plan as it was written, and treg has still not been
+> called with a real token.
+>
+> At the time of writing, nothing in this plan had been built or called. treg's catalogue, prices and
 > benchmark figures are the vendor's own claims, read from its public docs on
 > 2026-12-24. Phase 2 starts by checking them.
 

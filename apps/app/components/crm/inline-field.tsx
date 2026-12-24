@@ -14,13 +14,29 @@ import {
 import { SOURCED_VALUE, SourcedValue } from "@crm/ui/components/sourced-value";
 import { Spinner } from "@crm/ui/components/spinner";
 import { cn } from "@crm/ui/lib/utils";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { PROPERTY_LABEL, PROPERTY_ROW } from "@/components/detail-sheet";
 
 const ROW = cn(PROPERTY_ROW, "items-center");
 const LABEL = PROPERTY_LABEL;
-const CONTROL =
+export const INLINE_CONTROL =
 	"h-8 w-full justify-start px-2 font-normal hover:border-input hover:bg-muted/40 border border-transparent";
+
+/** A field whose control is not a text box or a select, lined up with those. */
+export function InlineRow({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}) {
+	return (
+		<div className={ROW}>
+			<span className={LABEL}>{label}</span>
+			{children}
+		</div>
+	);
+}
 
 export function savingField(update: {
 	isPending: boolean;
@@ -90,7 +106,7 @@ export function InlineField({
 		<Button
 			variant="ghost"
 			size="sm"
-			className={CONTROL}
+			className={INLINE_CONTROL}
 			onClick={() => {
 				setDraft(value ?? "");
 				setEditing(true);

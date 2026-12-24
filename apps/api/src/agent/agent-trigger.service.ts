@@ -21,6 +21,20 @@ export class AgentTriggerService {
 		});
 	}
 
+	/**
+	 * An app is read off its store listing first, not off a website: most have
+	 * no site worth reading, and the listing is what says who makes it.
+	 */
+	async appCreated(companyId: string, reason = "New app"): Promise<void> {
+		await this.enqueue({
+			companyId,
+			kind: "app-profile",
+			reason,
+			priority: 30,
+			budget: 1,
+		});
+	}
+
 	async companyRequested(companyId: string, reason: string): Promise<void> {
 		await this.enqueue({
 			companyId,
@@ -57,6 +71,7 @@ export class AgentTriggerService {
 		contactIds?: string[];
 		companyIds?: string[];
 		budget?: number;
+		priority?: number;
 	}): Promise<{ queued: number; alreadyQueued: number }> {
 		const subject = input.contactIds ? "contactId" : "companyId";
 		const ids = [...new Set(input.contactIds ?? input.companyIds ?? [])];
@@ -84,7 +99,7 @@ export class AgentTriggerService {
 						companyId: input.companyIds ? id : null,
 						kind: input.kind,
 						reason: input.reason,
-						priority: 50,
+						priority: input.priority ?? 50,
 						budget: input.budget ?? 4,
 						dueAt: new Date(),
 					})),

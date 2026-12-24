@@ -21,6 +21,7 @@ export class AgentQueueService {
 		const row = await this.db.agentTask.findFirst({
 			where: {
 				finishedAt: null,
+				dueAt: { lte: new Date() },
 				...(subject.companyId ? { companyId: subject.companyId } : {}),
 				...(subject.contactId ? { contactId: subject.contactId } : {}),
 			},
@@ -28,6 +29,22 @@ export class AgentQueueService {
 		});
 
 		return row !== null;
+	}
+
+	async lastFinished(subject: { companyId?: string; contactId?: string }) {
+		const row = await this.db.agentTask.findFirst({
+			where: { ...subject, finishedAt: { not: null }, outcome: { not: null } },
+			orderBy: { finishedAt: "desc" },
+			select: { kind: true, outcome: true, finishedAt: true },
+		});
+
+		return row
+			? {
+					kind: row.kind,
+					outcome: row.outcome,
+					finishedAt: row.finishedAt?.toISOString() ?? null,
+				}
+			: null;
 	}
 
 	private async queued(

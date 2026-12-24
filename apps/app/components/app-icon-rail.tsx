@@ -1,7 +1,9 @@
 "use client";
 
+import Application from "@carbon/icons-react/es/ApplicationMobile";
 import Building from "@carbon/icons-react/es/Building";
 import type { CarbonIconType } from "@carbon/icons-react/es/CarbonIcon";
+import Collaborate from "@carbon/icons-react/es/Collaborate";
 import Dashboard from "@carbon/icons-react/es/Dashboard";
 import Partnership from "@carbon/icons-react/es/Partnership";
 import Settings from "@carbon/icons-react/es/Settings";
@@ -34,6 +36,13 @@ type RailItem = {
 const ITEMS: RailItem[] = [
 	{ title: "Overview", href: "/", icon: Dashboard, match: "exact" },
 	{ title: "Companies", href: "/companies", icon: Building, match: "prefix" },
+	{ title: "Apps", href: "/apps", icon: Application, match: "prefix" },
+	{
+		title: "Partners",
+		href: "/partners",
+		icon: Collaborate,
+		match: "prefix",
+	},
 	{
 		title: "Contacts",
 		href: "/contacts",

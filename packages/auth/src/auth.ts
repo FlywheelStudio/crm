@@ -1,8 +1,9 @@
 import { db } from "@crm/db";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError } from "better-auth/api";
-import { env } from "./env";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { mcp } from "better-auth/plugins";
+import { appUrl, env, mcpUrl } from "./env";
 import { SYNC_SCOPES } from "./scopes";
 import { notifySignedIn } from "./signed-in";
 import {
@@ -27,6 +28,7 @@ if (env.google) {
 
 export const auth = betterAuth({
 	appName: "CRM",
+	baseURL: env.baseUrl,
 
 	database: prismaAdapter(db, {
 		provider: "postgresql",
@@ -57,6 +59,11 @@ export const auth = betterAuth({
 	rateLimit: {
 		enabled: true,
 		storage: "database",
+		customRules: {
+			// Open to the internet by design: a client registers before anybody has
+			// signed in. It only earns the right to ask, but it does write a row.
+			"/mcp/register": { window: 60, max: 10 },
+		},
 	},
 
 	advanced: {
@@ -70,7 +77,30 @@ export const auth = betterAuth({
 	},
 
 	trustedOrigins: [...env.trustedOrigins],
-	hooks: {},
+
+	plugins: [
+		mcp({
+			loginPage: `${appUrl}/sign-in`,
+			resource: mcpUrl,
+			oidcConfig: {
+				loginPage: `${appUrl}/sign-in`,
+				consentPage: `${appUrl}/connect`,
+				requirePKCE: true,
+				refreshTokenExpiresIn: 60 * 60 * 24 * 30,
+			},
+		}),
+	],
+
+	hooks: {
+		before: createAuthMiddleware(async (ctx) => {
+			// The plugin only asks a person to agree when the *client* requests it,
+			// and anybody can register a client. Without this, a signed-in rep who
+			// follows a link hands a stranger the whole CRM without seeing a page.
+			if (ctx.path === "/mcp/authorize") {
+				return { context: { query: { ...ctx.query, prompt: "consent" } } };
+			}
+		}),
+	},
 
 	databaseHooks: {
 		user: {

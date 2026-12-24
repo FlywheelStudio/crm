@@ -1,8 +1,13 @@
 import type { Db } from "@crm/db";
 import {
 	DEFAULT_AGENT_MODEL,
+	MICRO_PER_CENT,
 	readAgentModel,
+	readTregDailyCapCents,
+	startOfUtcDay,
+	TREG,
 	writeAgentModel,
+	writeTregDailyCapCents,
 } from "@crm/db/settings";
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { InjectDatabase } from "../database/database.constants";
@@ -79,6 +84,43 @@ export class SettingsService {
 		this.logger.log({ message: "Agent model changed", modelId: chosen.id });
 
 		return this.agentModel();
+	}
+
+	async lookupSpend() {
+		const today = startOfUtcDay();
+		const monthAgo = new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000);
+
+		const [dailyCapCents, day, month] = await Promise.all([
+			readTregDailyCapCents(this.db),
+			this.db.vendorSpend.aggregate({
+				where: { vendor: TREG, createdAt: { gte: today } },
+				_sum: { costMicro: true },
+				_count: { _all: true },
+			}),
+			this.db.vendorSpend.aggregate({
+				where: { vendor: TREG, createdAt: { gte: monthAgo } },
+				_sum: { costMicro: true },
+				_count: { _all: true },
+			}),
+		]);
+
+		return {
+			dailyCapCents,
+			today: {
+				cents: (day._sum.costMicro ?? 0) / MICRO_PER_CENT,
+				calls: day._count._all,
+			},
+			last30Days: {
+				cents: (month._sum.costMicro ?? 0) / MICRO_PER_CENT,
+				calls: month._count._all,
+			},
+		};
+	}
+
+	async setTregCap(dailyCapCents: number) {
+		await writeTregDailyCapCents(this.db, dailyCapCents);
+		this.logger.log({ message: "treg daily cap changed", dailyCapCents });
+		return this.lookupSpend();
 	}
 
 	async modelCatalog(): Promise<ModelCatalogResult> {

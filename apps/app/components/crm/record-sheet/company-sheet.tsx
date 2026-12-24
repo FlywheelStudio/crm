@@ -14,6 +14,7 @@ import {
 import { Icon } from "@crm/ui/components/icon";
 import { PersonAvatar } from "@crm/ui/components/person-avatar";
 import { SimpleTable, SimpleTableRow } from "@crm/ui/components/simple-table";
+import { StatusIndicator } from "@crm/ui/components/status-indicator";
 import { TableCell } from "@crm/ui/components/table";
 import {
 	Tooltip,
@@ -36,6 +37,15 @@ import {
 	InlineSelectField,
 	savingField,
 } from "@/components/crm/inline-field";
+import { JobButton } from "@/components/crm/job-buttons";
+import { LastJob } from "@/components/crm/last-job";
+import {
+	KIND,
+	KIND_OPTIONS,
+	ORG_RELATIONSHIP,
+	ORG_RELATIONSHIP_OPTIONS,
+	PERSONAL_RELATIONSHIP,
+} from "@/components/crm/organisations";
 import { OwnerCell } from "@/components/crm/owner-cell";
 import { CompanySocials, hasCompanyLinks } from "@/components/crm/social-links";
 import { DealStageMenu } from "@/components/crm/stage-change";
@@ -57,6 +67,7 @@ import {
 import { useCrmCache } from "@/lib/trpc/cache";
 import { useTRPC } from "@/lib/trpc/client";
 import type { RouterOutputs } from "@/lib/trpc/types";
+import { CompanyApp } from "./company-app";
 import { QuickAddContact, QuickAddDeal } from "./quick-add";
 import {
 	DealAmount,
@@ -81,10 +92,10 @@ function pendingFields(company: Company): string[] {
 
 const CONTACT_COLUMNS = [
 	{ srLabel: "Primary", width: "w-10", className: "pl-5" },
-	{ header: "Name", width: "w-[28%]" },
+	{ header: "Name", width: "w-[26%]" },
 	{ header: "Title", width: "w-[24%]" },
 	{ header: "Email", width: "w-[26%]" },
-	{ header: "Owner", width: "w-[22%]" },
+	{ header: "Known by", width: "w-[24%]" },
 ];
 
 const DEAL_COLUMNS = [
@@ -239,19 +250,32 @@ export function CompanySheet({ companyId }: { companyId: string }) {
 				company ? (
 					<MetaLine
 						lead={
-							<DomainLink domain={company.domain} website={company.website} />
+							company.domain || company.website ? (
+								<DomainLink domain={company.domain} website={company.website} />
+							) : null
 						}
-						parts={[location, company.industry]}
+						parts={[
+							KIND[company.kind].one,
+							location,
+							company.industry ?? company.app?.category,
+						]}
 					/>
 				) : undefined
 			}
 			note={
-				company && company.enrichmentStatus !== "COMPLETE" ? (
-					<EnrichmentIndicator
-						status={company.enrichmentStatus}
-						queued={company.queued}
-						title={company.enrichmentError}
-					/>
+				company ? (
+					<>
+						{company.relationship === "NONE" ? null : (
+							<StatusIndicator {...ORG_RELATIONSHIP[company.relationship]} />
+						)}
+						{company.enrichmentStatus === "COMPLETE" ? null : (
+							<EnrichmentIndicator
+								status={company.enrichmentStatus}
+								queued={company.queued}
+								title={company.enrichmentError}
+							/>
+						)}
+					</>
 				) : null
 			}
 			media={
@@ -265,10 +289,24 @@ export function CompanySheet({ companyId }: { companyId: string }) {
 			}
 			actions={
 				company ? (
-					<EnrichmentActions
-						companyId={company.id}
-						hasDomain={company.domain !== null}
-					/>
+					<>
+						{company.kind === "APP" ? (
+							<JobButton
+								job="app-info"
+								label="App details"
+								companyId={company.id}
+							/>
+						) : null}
+						<JobButton
+							job="find-people"
+							label="Find people"
+							companyId={company.id}
+						/>
+						<EnrichmentActions
+							companyId={company.id}
+							hasDomain={company.domain !== null}
+						/>
+					</>
 				) : null
 			}
 			stats={
@@ -347,6 +385,33 @@ function CompanyOverview({
 				</DetailSheetMain>
 
 				<DetailSheetRail>
+					<DetailSheetSection title="Our relationship">
+						<DetailSheetProperties columns={1}>
+							<InlineSelectField
+								label="Status"
+								value={company.relationship}
+								options={ORG_RELATIONSHIP_OPTIONS}
+								onSave={(relationship) =>
+									update.mutate({
+										id: company.id,
+										data: {
+											relationship: relationship as Company["relationship"],
+										},
+									})
+								}
+							/>
+							<InlineField
+								label="Note"
+								value={company.relationshipNote}
+								placeholder="How we work together"
+								saving={isSaving("relationshipNote")}
+								onSave={(relationshipNote) => save({ relationshipNote })}
+							/>
+						</DetailSheetProperties>
+					</DetailSheetSection>
+
+					{company.kind === "APP" ? <CompanyApp company={company} /> : null}
+
 					<DetailSheetSection title="Details">
 						<DetailSheetProperties columns={1}>
 							<InlineField
@@ -398,6 +463,17 @@ function CompanyOverview({
 								onSave={(country) => save({ country })}
 							/>
 							<InlineSelectField
+								label="Kind"
+								value={company.kind}
+								options={KIND_OPTIONS}
+								onSave={(kind) =>
+									update.mutate({
+										id: company.id,
+										data: { kind: kind as Company["kind"] },
+									})
+								}
+							/>
+							<InlineSelectField
 								label="Owner"
 								value={company.owner?.id ?? UNASSIGNED}
 								options={[
@@ -413,6 +489,8 @@ function CompanyOverview({
 							/>
 						</DetailSheetProperties>
 					</DetailSheetSection>
+
+					<LastJob job={company.lastJob} />
 
 					<DetailSheetPending
 						fields={pendingFields(company)}
@@ -500,7 +578,9 @@ function CompanyContacts({
 											variant="ghost"
 											size="icon-xs"
 											aria-pressed={isPrimary}
-											disabled={isPrimary || setPrimary.isPending}
+											disabled={
+												isPrimary || contact.affiliated || setPrimary.isPending
+											}
 											onClick={(event) => {
 												event.stopPropagation();
 												setPrimary.mutate({
@@ -543,8 +623,21 @@ function CompanyContacts({
 							<TableCell className="truncate px-3 py-2.5 text-muted-foreground">
 								{contact.email ?? <EmptyCellValue />}
 							</TableCell>
-							<TableCell className="px-3 py-2.5">
-								<OwnerCell owner={contact.owner} />
+							<TableCell className="truncate px-3 py-2.5">
+								{contact.knownBy.length > 0 ? (
+									<span
+										title={contact.knownBy
+											.map(
+												({ user, strength }) =>
+													`${user.name}: ${PERSONAL_RELATIONSHIP[strength]}`,
+											)
+											.join("\n")}
+									>
+										{contact.knownBy.map(({ user }) => user.name).join(", ")}
+									</span>
+								) : (
+									<EmptyCellValue />
+								)}
 							</TableCell>
 						</SimpleTableRow>
 					);

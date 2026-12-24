@@ -39,7 +39,17 @@ for those mailboxes.
 **Outbound calls send data to third parties.** Each optional key in `.env.example` turns on a
 vendor the agent can query, and a query carries whatever it needs to ask the question — typically a
 name, an email domain and an employer. With no keys set, nothing leaves your infrastructure except
-Google's own APIs. That is the default.
+to Google's own APIs, and an app's name to Apple's App Store search when you add an app. That is the
+default.
+
+With `TREG_TOKEN` set, that includes looking up named people's profiles and work addresses through
+treg, which passes the question on to a data provider.
+
+**Claude can be connected to it.** `POST /mcp` gives an MCP client everything the person connecting
+it can see and change, short of deleting. They sign in as usual and approve each client by name and
+address; the address is the part to read, because a client names itself. Access is re-checked
+against `ALLOWED_SIGN_IN` on every call and ends when they press Disconnect in Settings. Whatever
+Claude reads is then handled under the terms of that Claude account.
 
 **The sync route is guarded by a shared secret.** `POST /internal/sync/google` is called by a cron,
 so it has no session to check; `CRON_SECRET` is the whole guard and the route refuses to run

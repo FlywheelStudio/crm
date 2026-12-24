@@ -1,6 +1,8 @@
 import { EnrichmentStatus } from "@crm/db";
 import { defineSchedule } from "eve/schedules";
 import crm from "../channels/crm";
+import { runAppProfile } from "../lib/app-profile";
+import { runContactDetails } from "../lib/contact-details";
 import { markRunning, settle } from "../lib/enrichment";
 import { runPortrait } from "../lib/portrait";
 import {
@@ -53,7 +55,35 @@ export default defineSchedule({
 								return;
 							}
 
-							await markRunning(task);
+							if (task.kind === "app-profile" && task.companyId) {
+								await markRunning(task);
+								const app = await runAppProfile(task.companyId);
+								const failed = app.status === EnrichmentStatus.FAILED;
+								await settle(
+									task,
+									app.status,
+									app.status === EnrichmentStatus.COMPLETE
+										? undefined
+										: app.outcome,
+								);
+								// The store being down is worth another go when the lease
+								// runs out. Every other ending is an answer.
+								if (!failed) await completeTask(task.id, app.outcome);
+								return;
+							}
+
+							if (task.kind === "contact-details" && task.contactId) {
+								await completeTask(
+									task.id,
+									await runContactDetails(task.contactId, task.id),
+								);
+								return;
+							}
+
+							// Finding who works somewhere says nothing about whether the
+							// organisation itself was ever looked up, and marking it done
+							// would hide it from the sweep that does.
+							if (task.kind !== "find-people") await markRunning(task);
 
 							const session = await receive(crm, {
 								message: brief(task),
@@ -112,6 +142,8 @@ function work(kind: string, reason: string): string {
 			return "There is a meeting with this person soon. Make sure whoever is taking it opens the record knowing who they are dealing with.";
 		case "company-profile":
 			return "Fill in what we know about this company: brand, industry, location, links. Write a brief if there is something worth saying.";
+		case "find-people":
+			return "Find out who runs this organisation and add them. Two or three people a rep would actually write to is a good result; one is fine, and so is nobody. Use `find_people_at_company`, and `web_search` or `research_company` where that comes back empty, then `add_person_from_linkedin` for each one worth adding. It checks where they work, so do not argue with a refusal.";
 		default:
 			return `Handle this: ${reason}`;
 	}

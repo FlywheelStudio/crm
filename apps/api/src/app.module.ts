@@ -16,8 +16,10 @@ import { DatabaseModule } from "./database/database.module";
 import { DealsModule } from "./deals/deals.module";
 import { GoogleModule } from "./google/google.module";
 import { HealthModule } from "./health/health.module";
+import { JobsModule } from "./jobs/jobs.module";
 import { LoggingModule } from "./logging/logging.module";
 import { logAuthRoute } from "./logging/request-logger.middleware";
+import { McpModule } from "./mcp/mcp.module";
 import { SearchModule } from "./search/search.module";
 import { SettingsModule } from "./settings/settings.module";
 import { TrpcModule } from "./trpc/trpc.module";
@@ -47,6 +49,8 @@ import { UsersModule } from "./users/users.module";
 		DashboardModule,
 		SearchModule,
 		GoogleModule,
+		JobsModule,
+		McpModule,
 		SettingsModule,
 		BackfillModule,
 	],

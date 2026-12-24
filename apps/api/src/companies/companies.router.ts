@@ -11,6 +11,7 @@ import type { z } from "zod";
 import type { AuthedTrpcContext } from "../trpc/context.types";
 import { AuthMiddleware } from "../trpc/middlewares/auth.middleware";
 import {
+	appUpdateArgs,
 	companyCreateInput,
 	companyIdInput,
 	companyListInput,
@@ -50,6 +51,11 @@ export class CompaniesRouter {
 	@Mutation({ input: companyUpdateArgs })
 	async update(@Input() input: z.infer<typeof companyUpdateArgs>) {
 		return this.companies.update(input.id, input.data);
+	}
+
+	@Mutation({ input: appUpdateArgs })
+	async updateApp(@Input() input: z.infer<typeof appUpdateArgs>) {
+		return this.companies.updateApp(input.companyId, input.data);
 	}
 
 	@Mutation({ input: companyIdInput })

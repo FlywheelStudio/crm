@@ -1,6 +1,7 @@
 "use client";
 
 import Add from "@carbon/icons-react/es/Add";
+import type { CompanyKind } from "@crm/db/enums";
 import { Button } from "@crm/ui/components/button";
 import {
 	Field,
@@ -35,10 +36,13 @@ import { toast } from "sonner";
 import { useOpenRecord } from "@/components/crm/record-sheet/record-stack";
 import { useCrmCache } from "@/lib/trpc/cache";
 import { useTRPC } from "@/lib/trpc/client";
+import { KIND } from "./organisations";
 
 const UNASSIGNED = "unassigned";
 
-export function CreateCompanySheet() {
+export function CreateOrganisationSheet({ kind }: { kind: CompanyKind }) {
+	const copy = KIND[kind];
+	const noun = copy.one.toLowerCase();
 	const openRecord = useOpenRecord();
 	const trpc = useTRPC();
 	const cache = useCrmCache();
@@ -49,10 +53,12 @@ export function CreateCompanySheet() {
 	);
 	const [name, setName] = useState("");
 	const [domain, setDomain] = useState("");
+	const [storeUrl, setStoreUrl] = useState("");
 	const [ownerId, setOwnerId] = useState(UNASSIGNED);
 
 	const nameId = useId();
 	const domainId = useId();
+	const storeId = useId();
 
 	const users = useQuery(trpc.users.list.queryOptions());
 
@@ -64,6 +70,7 @@ export function CreateCompanySheet() {
 				await setOpen(null);
 				setName("");
 				setDomain("");
+				setStoreUrl("");
 				setOwnerId(UNASSIGNED);
 				openRecord({ kind: "company", id: company.id });
 			},
@@ -76,16 +83,13 @@ export function CreateCompanySheet() {
 			<SheetTrigger asChild>
 				<Button>
 					<Icon icon={Add} data-icon="inline-start" />
-					New company
+					New {noun}
 				</Button>
 			</SheetTrigger>
 			<SheetContent side="right">
 				<SheetHeader>
-					<SheetTitle>New company</SheetTitle>
-					<SheetDescription>
-						Give it a name and a domain. The agent fills in the logo,
-						description, industry, address and socials.
-					</SheetDescription>
+					<SheetTitle>New {noun}</SheetTitle>
+					<SheetDescription>{copy.create}</SheetDescription>
 				</SheetHeader>
 
 				<form
@@ -95,7 +99,9 @@ export function CreateCompanySheet() {
 						event.preventDefault();
 						create.mutate({
 							name,
+							kind,
 							domain: domain || undefined,
+							appStoreUrl: storeUrl || undefined,
 							ownerId: ownerId === UNASSIGNED ? null : ownerId,
 						});
 					}}
@@ -107,11 +113,25 @@ export function CreateCompanySheet() {
 								id={nameId}
 								value={name}
 								onChange={(event) => setName(event.target.value)}
-								placeholder="Stripe"
+								placeholder={copy.namePlaceholder}
 								autoComplete="off"
 								required
 							/>
 						</Field>
+
+						{kind === "APP" ? (
+							<Field>
+								<FieldLabel htmlFor={storeId}>App Store link</FieldLabel>
+								<Input
+									id={storeId}
+									value={storeUrl}
+									onChange={(event) => setStoreUrl(event.target.value)}
+									placeholder="https://apps.apple.com/us/app/…"
+									autoComplete="off"
+									inputMode="url"
+								/>
+							</Field>
+						) : null}
 
 						<Field>
 							<FieldLabel htmlFor={domainId}>Domain</FieldLabel>
@@ -155,7 +175,7 @@ export function CreateCompanySheet() {
 						disabled={create.isPending || name.trim() === ""}
 					>
 						{create.isPending ? <Spinner /> : null}
-						Add company
+						Add {noun}
 					</Button>
 					<SheetClose asChild>
 						<Button variant="outline">Cancel</Button>

@@ -41,6 +41,8 @@ export type CompanyPerson = {
 	threads: number;
 	meetings: number;
 	needsIdentity: boolean;
+	/** Which of us knows them, and how well. Set by that colleague, never inferred. */
+	knownBy: { name: string; strength: string }[];
 };
 
 export type CompanyDeal = {
@@ -66,6 +68,18 @@ export type CompanyHistory = {
 		description: string | null;
 		linkedinUrl: string | null;
 		enrichmentStatus: string;
+		kind: string;
+		relationship: string;
+		relationshipNote: string | null;
+		app: {
+			appStoreUrl: string | null;
+			developer: string | null;
+			category: string | null;
+			rating: number | null;
+			ratingCount: number | null;
+			monthlyRevenueUsd: number | null;
+			monthlyRevenueSource: string | null;
+		} | null;
 	};
 	people: CompanyPerson[];
 	deals: CompanyDeal[];
@@ -83,6 +97,13 @@ export type CompanyHistory = {
 		nextMeetingAt: string | null;
 	};
 };
+
+/** Everybody who belongs to an organisation, whether or not it is their main one. */
+export function worksAt(companyId: string) {
+	return {
+		OR: [{ companyId }, { affiliations: { some: { companyId } } }],
+	};
+}
 
 export async function readCompanyHistory(
 	companyId: string,
@@ -106,17 +127,33 @@ export async function readCompanyHistory(
 			description: true,
 			linkedinUrl: true,
 			enrichmentStatus: true,
+			kind: true,
+			relationship: true,
+			relationshipNote: true,
+			app: {
+				select: {
+					appStoreUrl: true,
+					developerName: true,
+					category: true,
+					rating: true,
+					ratingCount: true,
+					monthlyRevenueUsd: true,
+					monthlyRevenueSource: true,
+				},
+			},
 		},
 	});
 
 	if (!company) return null;
+
+	const worksHere = worksAt(companyId);
 
 	const belongsToCompany = { OR: [{ companyId }, { contact: { companyId } }] };
 
 	const [people, deals, threads, meetings, notes, lastInbound, counts] =
 		await Promise.all([
 			db.contact.findMany({
-				where: { companyId },
+				where: worksHere,
 				orderBy: [{ lastActivityAt: "desc" }, { createdAt: "asc" }],
 				take: options.people ?? 25,
 				select: {
@@ -127,6 +164,11 @@ export async function readCompanyHistory(
 					email: true,
 					linkedinUrl: true,
 					lastActivityAt: true,
+					affiliations: { where: { companyId }, select: { title: true } },
+					relationships: {
+						orderBy: { strength: "desc" },
+						select: { strength: true, user: { select: { name: true } } },
+					},
 					_count: { select: { emailThreads: true, calendarEvents: true } },
 				},
 			}),
@@ -201,7 +243,7 @@ export async function readCompanyHistory(
 				select: { sentAt: true, fromEmail: true, fromName: true },
 			}),
 			Promise.all([
-				db.contact.count({ where: { companyId } }),
+				db.contact.count({ where: worksHere }),
 				db.emailMessage.count({ where: { thread: belongsToCompany } }),
 				db.calendarEvent.count({
 					where: {
@@ -227,11 +269,25 @@ export async function readCompanyHistory(
 			description: company.description,
 			linkedinUrl: company.linkedinUrl,
 			enrichmentStatus: company.enrichmentStatus,
+			kind: company.kind,
+			relationship: company.relationship,
+			relationshipNote: company.relationshipNote,
+			app: company.app
+				? {
+						appStoreUrl: company.app.appStoreUrl,
+						developer: company.app.developerName,
+						category: company.app.category,
+						rating: company.app.rating,
+						ratingCount: company.app.ratingCount,
+						monthlyRevenueUsd: company.app.monthlyRevenueUsd,
+						monthlyRevenueSource: company.app.monthlyRevenueSource,
+					}
+				: null,
 		},
 		people: people.map((person) => ({
 			id: person.id,
 			name: fullName(person),
-			title: person.title,
+			title: person.affiliations[0]?.title ?? person.title,
 			email: person.email,
 			linkedinUrl: person.linkedinUrl,
 			lastActivityAt: person.lastActivityAt?.toISOString() ?? null,
@@ -242,6 +298,10 @@ export async function readCompanyHistory(
 				person.firstName,
 				person.lastName,
 			),
+			knownBy: person.relationships.map(({ strength, user }) => ({
+				name: user.name,
+				strength,
+			})),
 		})),
 		deals: deals.map(toCompanyDeal),
 		threads: threads.map(toAccountThread),

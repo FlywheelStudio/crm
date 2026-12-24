@@ -2,7 +2,7 @@ import { Inject } from "@nestjs/common";
 import { Input, Mutation, Query, Router, UseMiddlewares } from "nestjs-trpc";
 import type { z } from "zod";
 import { AuthMiddleware } from "../trpc/middlewares/auth.middleware";
-import { setAgentModelInput } from "./settings.contracts";
+import { setAgentModelInput, setTregCapInput } from "./settings.contracts";
 import { SettingsService } from "./settings.service";
 
 @Router({ alias: "settings" })
@@ -20,6 +20,16 @@ export class SettingsRouter {
 	@Query()
 	async modelCatalog() {
 		return this.settings.modelCatalog();
+	}
+
+	@Query()
+	async lookupSpend() {
+		return this.settings.lookupSpend();
+	}
+
+	@Mutation({ input: setTregCapInput })
+	async setTregCap(@Input() input: z.infer<typeof setTregCapInput>) {
+		return this.settings.setTregCap(input.dailyCapCents);
 	}
 
 	@Mutation({ input: setAgentModelInput })

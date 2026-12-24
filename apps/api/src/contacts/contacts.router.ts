@@ -11,11 +11,14 @@ import type { z } from "zod";
 import type { AuthedTrpcContext } from "../trpc/context.types";
 import { AuthMiddleware } from "../trpc/middlewares/auth.middleware";
 import {
+	affiliationInput,
+	affiliationKey,
 	contactCreateInput,
 	contactIdInput,
 	contactListInput,
 	contactUpdateArgs,
 	factDecisionInput,
+	relationshipInput,
 } from "./contacts.contracts";
 import { ContactsService } from "./contacts.service";
 
@@ -49,6 +52,24 @@ export class ContactsRouter {
 	@Mutation({ input: contactIdInput })
 	async enrich(@Input("id") id: string) {
 		return this.contacts.enrich(id);
+	}
+
+	@Mutation({ input: relationshipInput })
+	async setRelationship(
+		@Ctx() ctx: AuthedTrpcContext,
+		@Input() input: z.infer<typeof relationshipInput>,
+	) {
+		return this.contacts.setRelationship(input, ctx.user.id);
+	}
+
+	@Mutation({ input: affiliationInput })
+	async addAffiliation(@Input() input: z.infer<typeof affiliationInput>) {
+		return this.contacts.addAffiliation(input);
+	}
+
+	@Mutation({ input: affiliationKey })
+	async removeAffiliation(@Input() input: z.infer<typeof affiliationKey>) {
+		return this.contacts.removeAffiliation(input.contactId, input.companyId);
 	}
 
 	@Mutation({ input: factDecisionInput })

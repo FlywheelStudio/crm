@@ -1,6 +1,9 @@
 import {
+	type CompanyKind,
 	type Db,
 	type EnrichmentStatus,
+	type OrgRelationship,
+	type PersonalRelationship,
 	type Prisma,
 	Prisma as PrismaNamespace,
 	type RecordSource,
@@ -26,7 +29,9 @@ import {
 	paginate,
 	resolveOrderBy,
 } from "../trpc/list-input";
+import { appStoreIdFrom, appStoreUrlFor } from "./app-store";
 import type {
+	AppUpdateInput,
 	CompanyCreateInput,
 	CompanyListInput,
 	CompanyUpdateInput,
@@ -41,9 +46,50 @@ const OWNER_SELECT = {
 	image: true,
 } as const;
 
+const PERSON_SELECT = {
+	id: true,
+	firstName: true,
+	lastName: true,
+	email: true,
+	title: true,
+	imageUrl: true,
+	owner: { select: OWNER_SELECT },
+	relationships: {
+		orderBy: { strength: "desc" },
+		select: { strength: true, user: { select: OWNER_SELECT } },
+	},
+} satisfies Prisma.ContactSelect;
+
+type Person = Prisma.ContactGetPayload<{ select: typeof PERSON_SELECT }>;
+
+export type AppCandidate = {
+	appStoreId: string;
+	name: string;
+	developer: string | null;
+	url: string;
+};
+
+export type KnownBy = {
+	strength: PersonalRelationship;
+	user: { id: string; name: string; email: string; image: string | null };
+};
+
+function toPerson({ relationships, ...person }: Person, affiliated: boolean) {
+	return { ...person, affiliated, knownBy: relationships as KnownBy[] };
+}
+
 export type CompanyRow = {
 	id: string;
 	name: string;
+	kind: CompanyKind;
+	relationship: OrgRelationship;
+	app: {
+		category: string | null;
+		developerName: string | null;
+		rating: number | null;
+		monthlyRevenueUsd: number | null;
+		monthlyRevenueSource: string | null;
+	} | null;
 	domain: string | null;
 	iconUrl: string | null;
 	iconDarkUrl: string | null;
@@ -78,6 +124,12 @@ const SORTABLE: Record<
 	deals: (dir) => ({ deals: { _count: dir } }),
 	owner: (dir) => ({ owner: { name: dir } }),
 	lastActivity: (dir) => ({ lastActivityAt: { sort: dir, nulls: "last" } }),
+	relationship: (dir) => ({ relationship: dir }),
+	category: (dir) => ({ app: { category: { sort: dir, nulls: "last" } } }),
+	rating: (dir) => ({ app: { rating: { sort: dir, nulls: "last" } } }),
+	revenue: (dir) => ({
+		app: { monthlyRevenueUsd: { sort: dir, nulls: "last" } },
+	}),
 };
 
 @Injectable()
@@ -106,6 +158,17 @@ export class CompaniesService {
 				select: {
 					id: true,
 					name: true,
+					kind: true,
+					relationship: true,
+					app: {
+						select: {
+							category: true,
+							developerName: true,
+							rating: true,
+							monthlyRevenueUsd: true,
+							monthlyRevenueSource: true,
+						},
+					},
 					domain: true,
 					iconUrl: true,
 					iconDarkUrl: true,
@@ -119,6 +182,7 @@ export class CompaniesService {
 					_count: {
 						select: {
 							contacts: true,
+							affiliations: true,
 							deals: { where: { stage: { in: [...OPEN_DEAL_STAGES] } } },
 						},
 					},
@@ -136,6 +200,9 @@ export class CompaniesService {
 			rows: rows.map((row) => ({
 				id: row.id,
 				name: row.name,
+				kind: row.kind,
+				relationship: row.relationship,
+				app: row.app,
 				domain: row.domain,
 				iconUrl: row.iconUrl,
 				iconDarkUrl: row.iconDarkUrl,
@@ -147,7 +214,7 @@ export class CompaniesService {
 				queued: queued.has(row.id),
 				source: row.source,
 				owner: row.owner,
-				contactCount: row._count.contacts,
+				contactCount: row._count.contacts + row._count.affiliations,
 				openDealCount: row._count.deals,
 				lastActivityAt: row.lastActivityAt?.toISOString() ?? null,
 				createdAt: row.createdAt.toISOString(),
@@ -163,6 +230,10 @@ export class CompaniesService {
 			select: {
 				id: true,
 				name: true,
+				kind: true,
+				relationship: true,
+				relationshipNote: true,
+				app: true,
 				domain: true,
 				website: true,
 				description: true,
@@ -203,15 +274,11 @@ export class CompaniesService {
 				},
 				contacts: {
 					orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
-					select: {
-						id: true,
-						firstName: true,
-						lastName: true,
-						email: true,
-						title: true,
-						imageUrl: true,
-						owner: { select: OWNER_SELECT },
-					},
+					select: PERSON_SELECT,
+				},
+				affiliations: {
+					orderBy: { createdAt: "asc" },
+					select: { title: true, contact: { select: PERSON_SELECT } },
 				},
 				deals: {
 					orderBy: [{ stage: "asc" }, { expectedCloseDate: "asc" }],
@@ -232,10 +299,42 @@ export class CompaniesService {
 			throw new NotFoundException(`No company with id ${id}.`);
 		}
 
-		const { deals, primaryContact, enrichedAt, createdAt, ...rest } = company;
+		const {
+			deals,
+			primaryContact,
+			enrichedAt,
+			createdAt,
+			contacts,
+			affiliations,
+			app,
+			...rest
+		} = company;
+
+		const people = [
+			...contacts.map((contact) => toPerson(contact, false)),
+			// Their title here, or none. The one on the contact is for where they
+			// mainly work, and beside this name it would be a claim nobody made.
+			...affiliations.map(({ title, contact }) =>
+				toPerson({ ...contact, title }, true),
+			),
+		];
 
 		return {
 			...rest,
+			contacts: people,
+			app: app
+				? {
+						...app,
+						candidates: (app.candidates ?? []) as AppCandidate[],
+						releasedAt: app.releasedAt?.toISOString() ?? null,
+						updatedOnStoreAt: app.updatedOnStoreAt?.toISOString() ?? null,
+						monthlyRevenueAsOf: app.monthlyRevenueAsOf?.toISOString() ?? null,
+						checkedAt: app.checkedAt?.toISOString() ?? null,
+						createdAt: undefined,
+						updatedAt: undefined,
+					}
+				: null,
+			lastJob: await this.queue.lastFinished({ companyId: id }),
 			queued: await this.queue.isQueued({ companyId: id }),
 			createdAt: createdAt.toISOString(),
 			enrichedAt: enrichedAt?.toISOString() ?? null,
@@ -253,7 +352,7 @@ export class CompaniesService {
 	async options(q: string) {
 		return this.db.company.findMany({
 			where: this.searchFilter(q),
-			select: { id: true, name: true, domain: true, iconUrl: true },
+			select: { id: true, name: true, domain: true, iconUrl: true, kind: true },
 			orderBy: { name: "asc" },
 			take: 100,
 		});
@@ -274,9 +373,22 @@ export class CompaniesService {
 			}
 		}
 
+		const appStoreId = this.appStoreId(input.appStoreUrl);
+		if (appStoreId) await this.assertAppStoreIdFree(appStoreId);
+
 		const company = await this.db.company.create({
 			data: {
 				name: input.name.trim(),
+				kind: input.kind,
+				...(input.kind === "APP"
+					? {
+							app: {
+								create: appStoreId
+									? { appStoreId, appStoreUrl: appStoreUrlFor(appStoreId) }
+									: {},
+							},
+						}
+					: {}),
 				domain,
 				website: domain ? `https://${domain}` : null,
 				ownerId: input.ownerId ?? null,
@@ -290,7 +402,11 @@ export class CompaniesService {
 			domain: company.domain,
 		});
 
-		await this.agent.companyCreated(company.id);
+		if (input.kind === "APP") {
+			await this.agent.appCreated(company.id);
+		} else {
+			await this.agent.companyCreated(company.id);
+		}
 
 		void this.favicon.backfill(company.id, company.domain);
 
@@ -316,6 +432,20 @@ export class CompaniesService {
 		if (input.email !== undefined) data.email = blankToNull(input.email);
 		if (input.linkedinUrl !== undefined) {
 			data.linkedinUrl = blankToNull(input.linkedinUrl);
+		}
+		if (input.relationship !== undefined) {
+			data.relationship = input.relationship;
+		}
+		if (input.relationshipNote !== undefined) {
+			data.relationshipNote = blankToNull(input.relationshipNote);
+		}
+		if (input.kind !== undefined) {
+			data.kind = input.kind;
+			if (input.kind === "APP") {
+				data.app = {
+					connectOrCreate: { where: { companyId: id }, create: {} },
+				};
+			}
 		}
 		if (input.ownerId !== undefined) {
 			data.owner = input.ownerId
@@ -362,6 +492,104 @@ export class CompaniesService {
 			return updated;
 		} catch (error) {
 			throw this.translate(error, id);
+		}
+	}
+
+	async updateApp(companyId: string, input: AppUpdateInput) {
+		const company = await this.db.company.findUnique({
+			where: { id: companyId },
+			select: { kind: true, app: { select: { appStoreId: true } } },
+		});
+
+		if (!company) {
+			throw new NotFoundException(`No company with id ${companyId}.`);
+		}
+		if (company.kind !== "APP") {
+			throw new BadRequestException("That organisation is not an app.");
+		}
+
+		const data: Prisma.AppProfileUncheckedUpdateInput = {};
+		let relisted = false;
+
+		if (input.appStoreUrl !== undefined) {
+			const appStoreId = this.appStoreId(input.appStoreUrl);
+
+			if (appStoreId !== (company.app?.appStoreId ?? null)) {
+				if (appStoreId) await this.assertAppStoreIdFree(appStoreId);
+				relisted = appStoreId !== null;
+
+				// Everything else on the profile was read off the old listing, so it
+				// describes a different app the moment the listing changes. The
+				// revenue estimate was not, and stays.
+				Object.assign(data, {
+					appStoreId,
+					appStoreUrl: appStoreId ? appStoreUrlFor(appStoreId) : null,
+					developerName: null,
+					category: null,
+					price: null,
+					version: null,
+					rating: null,
+					ratingCount: null,
+					releasedAt: null,
+					updatedOnStoreAt: null,
+					checkedAt: null,
+					candidates: PrismaNamespace.DbNull,
+				});
+			}
+		}
+
+		if (input.monthlyRevenueUsd !== undefined) {
+			data.monthlyRevenueUsd = input.monthlyRevenueUsd;
+			data.monthlyRevenueAsOf =
+				input.monthlyRevenueUsd === null ? null : new Date();
+			data.monthlyRevenueSource =
+				input.monthlyRevenueUsd === null
+					? null
+					: (blankToNull(input.monthlyRevenueSource ?? "") ??
+						"Entered by hand");
+		} else if (input.monthlyRevenueSource !== undefined) {
+			data.monthlyRevenueSource = blankToNull(input.monthlyRevenueSource);
+		}
+
+		await this.db.appProfile.upsert({
+			where: { companyId },
+			create: {
+				...(data as Prisma.AppProfileUncheckedCreateInput),
+				companyId,
+			},
+			update: data,
+		});
+
+		if (relisted) {
+			await this.db.company.update({
+				where: { id: companyId },
+				data: { enrichmentStatus: "PENDING", enrichmentError: null },
+			});
+			await this.agent.appCreated(companyId, "Its App Store listing was set");
+		}
+
+		return { id: companyId };
+	}
+
+	private appStoreId(input: string | undefined): string | null {
+		const id = appStoreIdFrom(input);
+		if (input?.trim() && !id) {
+			throw new BadRequestException(
+				"That is not an App Store link — it should look like https://apps.apple.com/us/app/name/id123456789.",
+			);
+		}
+		return id;
+	}
+
+	private async assertAppStoreIdFree(appStoreId: string): Promise<void> {
+		const taken = await this.db.appProfile.findUnique({
+			where: { appStoreId },
+			select: { company: { select: { name: true } } },
+		});
+		if (taken) {
+			throw new ConflictException(
+				`${taken.company.name} is already that App Store listing.`,
+			);
 		}
 	}
 
@@ -443,13 +671,21 @@ export class CompaniesService {
 			OR: [
 				{ name: { contains: term, mode: "insensitive" } },
 				{ domain: { contains: term, mode: "insensitive" } },
+				{ app: { developerName: { contains: term, mode: "insensitive" } } },
 			],
+		};
+	}
+
+	private scope(input: CompanyListInput): Prisma.CompanyWhereInput {
+		return {
+			...this.searchFilter(input.q),
+			...(input.kind === FACET_ALL ? {} : { kind: input.kind as CompanyKind }),
 		};
 	}
 
 	private buildWhere(input: CompanyListInput): Prisma.CompanyWhereInput {
 		const where: Prisma.CompanyWhereInput = {
-			...this.searchFilter(input.q),
+			...this.scope(input),
 			...ownerFilter(input.owner),
 		};
 
@@ -465,40 +701,61 @@ export class CompaniesService {
 			where.source = input.source as RecordSource;
 		}
 
+		if (input.relationship !== FACET_ALL) {
+			where.relationship = input.relationship as OrgRelationship;
+		}
+
+		if (input.category !== FACET_ALL) {
+			where.app = { category: input.category };
+		}
+
 		return where;
 	}
 
 	private async facetCounts(input: CompanyListInput) {
-		const where = this.searchFilter(input.q);
+		const where = this.scope(input);
 
-		const [owners, industries, enrichment, sources] = await Promise.all([
-			this.db.company.groupBy({
-				by: ["ownerId"],
-				where,
-				_count: { _all: true },
-			}),
-			this.db.company.groupBy({
-				by: ["industry"],
-				where,
-				_count: { _all: true },
-			}),
-			this.db.company.groupBy({
-				by: ["enrichmentStatus"],
-				where,
-				_count: { _all: true },
-			}),
-			this.db.company.groupBy({
-				by: ["source"],
-				where,
-				_count: { _all: true },
-			}),
-		]);
+		const [owners, industries, enrichment, sources, relationships, categories] =
+			await Promise.all([
+				this.db.company.groupBy({
+					by: ["ownerId"],
+					where,
+					_count: { _all: true },
+				}),
+				this.db.company.groupBy({
+					by: ["industry"],
+					where,
+					_count: { _all: true },
+				}),
+				this.db.company.groupBy({
+					by: ["enrichmentStatus"],
+					where,
+					_count: { _all: true },
+				}),
+				this.db.company.groupBy({
+					by: ["source"],
+					where,
+					_count: { _all: true },
+				}),
+				this.db.company.groupBy({
+					by: ["relationship"],
+					where,
+					_count: { _all: true },
+				}),
+				this.db.appProfile.groupBy({
+					by: ["category"],
+					where: { company: where },
+					_count: { _all: true },
+				}),
+			]);
 
 		return {
 			owner: countsByKey(owners, "ownerId", FACET_UNASSIGNED),
 			industry: countsByKey(industries, "industry"),
 			enrichment: countsByKey(enrichment, "enrichmentStatus"),
 			source: countsByKey(sources, "source"),
+			relationship: countsByKey(relationships, "relationship"),
+			category: countsByKey(categories, "category"),
 		};
 	}
 
