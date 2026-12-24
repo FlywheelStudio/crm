@@ -191,10 +191,14 @@ three; the profile the person edits themselves is the only source worth
   are tool arguments the model can omit.
 - **Nothing in `apps/api`.** The API's part is writing `AgentTask` rows and
   serving the Signals list. `api.md` rule one, unchanged.
-- **A direct key wins over treg.** Where `RAPIDAPI_KEY` or
-  `CONTEXT_DEV_API_KEY` is set the existing client runs; treg fills the gap
-  where one is not. A self-hoster can therefore start with one key instead of
-  four, and nobody's working install changes behaviour.
+- **Perplexity keeps web research; treg is first for everything else.**
+  `PERPLEXITY_API_KEY` stays the source for open-web research and the search
+  that finds a LinkedIn slug — those credits are already paid for. For
+  profiles, company data, email and signals, treg runs first when
+  `TREG_TOKEN` is set, and the existing LinkDAPI and Context.dev clients stay
+  as the fallback when it is not. The order is one table in `lib/lookup.ts`,
+  not a branch in each tool, so a self-hoster with only the old keys sees no
+  change and one with only treg needs a single key.
 
 ### Evidence, not confidence
 
@@ -212,8 +216,9 @@ reactions is not one unit.
 
 - Every call records `X-Treg-Call-Id` and `X-Treg-Cost-Micro` on the
   `AgentEvent` the audit hook already writes.
-- A **daily cap** in `AppSetting`, enforced in `lib/treg.ts` before the call,
-  with treg's own per-tag budget as the backstop. Hitting it is a normal ending
+- A **daily cap** in `AppSetting`, defaulting to **$2**, enforced in
+  `lib/treg.ts` before the call, with treg's own per-tag budget as the
+  backstop. Hitting it is a normal ending
   with a reason, like running out of research budget.
 - Settings shows spend this month by feature. Someone owns the bill, and they
   should not need a second dashboard to read it.
@@ -239,11 +244,13 @@ derived questions only, nothing from a mailbox in a query.
 - **Opt-outs are permanent.** treg answers `451 opted_out` for people who have
   asked not to be looked up. That is recorded and never retried through another
   provider — routing around it would be the one thing worse than not knowing.
-- **Reading who engaged with a public post is a decision, not a default.** It
+- **Reading who engaged with a public post is on, behind its own switch.** It
   is public data about people who did not sign up for this, platform terms on
-  it differ, and at least one open-source library refuses to do it at all. It
-  ships behind its own setting, off, and `SECURITY.md` gains a paragraph saying
-  what turning it on sends where.
+  it differ, and at least one open-source library refuses to do it at all — so
+  it is a setting a self-hoster can turn off, and `SECURITY.md` gains a
+  paragraph saying what it sends where. At a $2 daily cap the sweep is bounded
+  by money before it is bounded by anything else: it reads the newest posts
+  first and stops when the day's budget is gone.
 - `SECURITY.md`'s "outbound calls" section names treg alongside the others.
 
 ### Data model
@@ -282,7 +289,7 @@ model Post { id, userId, platform, url @unique, text, publishedAt, reach, sweptA
 ```
 
 `ActivityType` gains `SIGNAL`. `AgentEvent` gains `costMicro` and `callId`.
-`AppSetting` gains the daily cap and the engager switch. A dismissed signal's
+`AppSetting` gains the daily cap (default $2) and the engager switch (default on). A dismissed signal's
 `person` blob is reduced to a hash of the profile URL — enough to never
 re-offer it, nothing else kept about someone we chose not to pursue.
 
@@ -311,7 +318,7 @@ Each phase ships something usable on its own, and the first needs no key.
 | --- | --- | --- |
 | **1. Channel and partners** | Channel, referrer and partner flag on all three records; table facets; quick-add by profile URL; *Won by channel* on the overview; the "no channel yet" nudge | Nothing. Migration, API, UI |
 | **2. treg as a capability** | `lib/treg.ts`, capability entry, env docs, cost ledger, daily cap, spend in Settings. Wired as the fallback inside `enrich_company`, `get_linkedin_profile`, `identify_contact` | `TREG_TOKEN`. Starts with a one-day spike: run the catalogue against twenty seed records and record real fill rates and prices before anything depends on them |
-| **3. Signals** | `Signal` model, `audience-sweep` and `signal-triage`, the Signals page, add / dismiss, the timeline entry | Phase 2, and the engager setting turned on |
+| **3. Signals** | `Signal` model, `audience-sweep` and `signal-triage`, the Signals page, add / dismiss, the timeline entry | Phase 2 |
 | **4. Posting loop** | X / LinkedIn connection in Settings, the Posts view, the overview tile | treg "own connection" OAuth working for both platforms — verify in the phase 2 spike |
 | **5. Upkeep** | Champion-moved rechecks on past clients, closed-lost revisited at 90 days, partner referral totals | Phases 1–2 |
 
@@ -320,17 +327,18 @@ if treg never gets a key: it is what makes any channel measurable.
 
 ---
 
-## 5. Decisions to make before phase 2
+## 5. Decisions
 
-1. **Supplement or replace?** This plan has treg fill gaps behind the existing
-   Perplexity, LinkDAPI and Context.dev clients. Replacing them would mean one
-   key and one bill, but puts every source behind one vendor and discards
-   clients that work. Recommend supplement now, revisit after a month of the
-   cost ledger.
-2. **Engager reads — on or off for us?** The plan ships it off by default.
-   Signals is mostly empty without it; job-change and hiring signals still work.
-3. **Daily spend cap.** A number. Suggest starting at a few dollars and letting
-   the ledger argue for more.
+Made:
+
+1. **Supplement, not replace.** Perplexity for web research; treg first for
+   everything else; LinkDAPI and Context.dev kept as fallbacks. Revisit after a
+   month of the cost ledger.
+2. **Engager reads are on.**
+3. **Daily spend cap: $2.**
+
+Still open:
+
 4. **What 10x.ing membership gives us in practice.** The public site shows no
    export or directory access. If the paid tier includes a lead list or partner
    introductions as files or emails, phase 1's import and channel fields are
